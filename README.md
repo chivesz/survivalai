@@ -118,6 +118,14 @@ With HTTPS on, each phone or PC must trust the SurvivalAI root certificate once.
 - [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)
 - [docs/CERTIFICATES.md](docs/CERTIFICATES.md)
 
+## Disclaimer
+
+SurvivalAI is provided as is, with no warranty of any kind, express or implied. The creator and contributors are not responsible or liable, in any way, shape or form, for how this software, its models or its library content are used, or for any outcome of that use. This includes, without limitation, injury, illness, death, property damage, data loss, legal consequences, or any decision made based on its output.
+
+AI models can be wrong, incomplete or out of date, and can state made-up information with confidence. Nothing SurvivalAI produces is professional medical, legal, safety or other expert advice. You use it entirely at your own risk, and you are solely responsible for verifying any information before acting on it and for complying with the laws that apply to you.
+
+By installing or using SurvivalAI you accept these terms. If you do not, do not install or use it.
+
 ## License
 
 MIT for the code in this repository. Models and library content keep their own licenses, shown at install time.
