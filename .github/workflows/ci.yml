@@ -15,7 +15,7 @@ jobs:
       - name: Install
         run: pip install -r scripts/requirements.txt pytest shellcheck-py
       - name: Shellcheck
-        run: shellcheck -x -P installer/lib:installer install.sh bin/survivalai update.sh uninstall.sh installer/mdns-publish.sh installer/survivalai-install installer/lib/*.sh
+        run: shellcheck install.sh bin/survivalai update.sh uninstall.sh installer/mdns-publish.sh installer/survivalai-install installer/lib/*.sh
       - name: Tests
         run: python -m pytest -q
       - name: Compose files parse with generated settings

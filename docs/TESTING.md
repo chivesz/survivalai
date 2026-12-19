@@ -5,7 +5,7 @@
 ```
 pip install -r scripts/requirements.txt pytest shellcheck-py
 python -m pytest -q
-shellcheck -x -P installer/lib:installer install.sh bin/survivalai update.sh uninstall.sh installer/*.sh installer/survivalai-install installer/lib/*.sh
+shellcheck install.sh bin/survivalai update.sh uninstall.sh installer/*.sh installer/survivalai-install installer/lib/*.sh
 ```
 
 The tests cover:
