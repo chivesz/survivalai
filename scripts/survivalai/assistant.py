@@ -28,11 +28,13 @@ For every answer:
 TEST_QUESTION = ("How long should I boil water to make it safe to drink, and what can I "
                  "do if I can't boil it? Cite the source document.")
 
-# Retrieval: hybrid search (meaning plus keywords) pulls TOP_K candidates from
-# each collection, the reranker keeps the best TOP_K_RERANKER of each, and
-# Open WebUI keeps the best TOP_K overall across collections and the 2-3 search
-# queries it writes per question. So the model reads at most 12 passages: more
-# made answers about twice as slow on the prototype without finding more.
+# Retrieval: for each of the 2-3 search queries Open WebUI writes per question,
+# hybrid search (meaning plus keywords) pulls TOP_K candidates from each
+# collection and the reranker keeps the best TOP_K_RERANKER; Open WebUI then
+# keeps the best TOP_K per collection across those queries. With two
+# collections the model reads up to 24 passages. On the prototype, 12 per
+# collection found a matching passage for 27 of 27 test questions; 6 found 25
+# and answered only about 20% faster (answer length, not reading, dominates).
 RETRIEVAL_DEFAULTS = {"RAG_TOP_K": "12", "RAG_TOP_K_RERANKER": "6", "RAG_HYBRID_BM25_WEIGHT": "0.5"}
 
 
