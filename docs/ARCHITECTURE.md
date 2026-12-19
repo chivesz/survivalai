@@ -55,7 +55,7 @@ llama.cpp's chat page selects the alphabetically first model until the user pick
 
 Open WebUI normally embeds a file when it's uploaded and again when it's added to a knowledge base, and keeps both copies. The uploader first tries uploading with `process=false` and adding directly. If that Open WebUI version rejects unprocessed files (current versions do), it switches to processing on upload and remembers the choice in `/var/lib/survivalai/upload_mode`.
 
-Either way, `pg.py` handles the database side: before a load it drops the vector and full-text indexes, and after it deletes the per-file copies (`file-<id>` collections, which Open WebUI can rebuild from stored text), vacuums, and builds both indexes once with a quarter of RAM and parallel workers. Building an index once is far faster than updating it row by row.
+Either way, `pg.py` handles the database side: before a load it drops the vector and full-text indexes, and after it deletes the per-file copies (`file-<id>` collections, which Open WebUI can rebuild from stored text), vacuums, and builds both indexes once with a quarter of RAM (at most 3 GB, which must stay below the container's 4 GB of shared memory) and parallel workers. Building an index once is far faster than updating it row by row.
 
 ## Files
 

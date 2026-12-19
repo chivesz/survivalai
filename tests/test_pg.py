@@ -67,5 +67,10 @@ def test_counts_parse_rows_and_size():
     assert counts == {"abc": 18521, "def": 1300000} and size == 9123
 
 
-def test_maintenance_memory_bounds():
-    assert 256 <= pg.maintenance_mem_mb() <= 4096
+def test_maintenance_memory_fits_in_container_shared_memory():
+    import re
+    from pathlib import Path
+    assert 256 <= pg.maintenance_mem_mb() <= pg.MAX_MAINTENANCE_MB
+    compose = (Path(__file__).parent.parent / "docker-compose.yml").read_text()
+    shm_gb = int(re.search(r"shm_size: (\d+)g", compose).group(1))
+    assert pg.MAX_MAINTENANCE_MB <= shm_gb * 1024 * 0.8   # clear margin below /dev/shm

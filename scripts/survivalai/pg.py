@@ -61,16 +61,26 @@ def drop_indexes(run=psql) -> None:
     run(f"DROP INDEX IF EXISTS {VECTOR_INDEX}", f"DROP INDEX IF EXISTS {TEXT_INDEX}")
 
 
+# A parallel index build allocates a shared-memory segment the size of
+# maintenance_work_mem, which must fit in the container's /dev/shm
+# (shm_size: 4g in docker-compose.yml). Keep a clear margin below it: on the
+# prototype, asking for more than shm_size failed with "could not resize shared
+# memory segment ... No space left on device".
+MAX_MAINTENANCE_MB = 3072
+
+
 def maintenance_mem_mb() -> int:
-    """Memory for index builds: a quarter of RAM, between 256 MB and 4 GB.
+    """Memory for index builds: a quarter of RAM, between 256 MB and 3 GB.
 
     Builds run in build mode, with the chat model stopped, so RAM is free.
+    3 GB holds the HNSW graph for about 1.5 million 768-dimension half-precision
+    vectors, enough for the Everything preset.
     """
     try:
         total = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") // 2**20
     except (ValueError, OSError):
         total = 8192
-    return max(256, min(4096, total // 4))
+    return max(256, min(MAX_MAINTENANCE_MB, total // 4))
 
 
 def finalize(log=print, run=psql) -> dict:

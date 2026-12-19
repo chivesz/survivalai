@@ -90,7 +90,8 @@ services:
     image: ${PG_IMAGE}
     container_name: survivalai-postgres
     restart: unless-stopped
-    # Parallel index builds use shared memory; Docker's default is 64 MB.
+    # Parallel index builds use shared memory the size of maintenance_work_mem
+    # (capped at 3 GB in scripts/survivalai/pg.py); Docker's default is 64 MB.
     shm_size: 4g
     environment:
       POSTGRES_USER: survivalai
