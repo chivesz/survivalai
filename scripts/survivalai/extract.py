@@ -20,6 +20,7 @@ a pack chunked by an older format is redone.
 """
 from __future__ import annotations
 
+import hashlib
 import html
 import re
 import sys
@@ -28,7 +29,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import quote
 
-FORMAT = "chunks-v2"
+FORMAT = "chunks-v3"
 MAX_CHARS = 950        # Open WebUI CHUNK_SIZE is 1000; stay safely under it
 OVERLAP = 120          # tail of the previous chunk repeated when a section continues
 PER_FILE = 1_500_000   # characters per output file
@@ -40,6 +41,44 @@ BLOCK_TAGS = {"p", "div", "section", "article", "br", "tr", "table", "ul", "ol",
               "dl", "dt", "dd", "blockquote", "pre", "figure", "figcaption", "main"}
 HEADINGS = {"h1": 1, "h2": 2, "h3": 3, "h4": 4, "h5": 4, "h6": 4}
 MARK = "\x01"
+
+# Language check. The embedder and reranker are English models, and many ZIMs
+# (Ready.gov, Appropedia, Low-Tech Magazine) also carry translated pages. Text in
+# a language the embedder does not know lands close to almost every query and
+# crowds out real matches, so translated articles are skipped. On the prototype,
+# translations and duplicate copies were about 45% of all chunks.
+EN_WORDS = set("the of and to a in is it you that for on with as are be this your or if not can do "
+               "have at by from an will was but they we there their what which when how all one so "
+               "more about up out has use".split())
+FOREIGN_WORDS = set(
+    "de la le les des et un une du est pour que qui dans pas sur "          # French
+    "el los las y del por para con una es se lo al como más "               # Spanish
+    "der die das und ist nicht mit ein eine zu den von für auf "            # German
+    "da em não uma com são "                                                # Portuguese
+    "het een van dat niet voor zijn ook "                                   # Dutch
+    "il di che della sono gli "                                             # Italian
+    "mga ng sa ang na ay ito "                                              # Tagalog
+    "và của các những được là có cho không trong một".split())              # Vietnamese
+_NONLATIN = re.compile(r"[\u0400-\u04ff\u0590-\u06ff\u0900-\u0dff\u0e00-\u0e7f"
+                       r"\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]")
+_LETTER = re.compile(r"[^\W\d_]", re.U)
+_WORD = re.compile(r"[^\W\d_]+", re.U)
+
+
+def is_english(text: str) -> bool:
+    """False for text mostly in a non-Latin script, or with more common words
+    of another language than of English. Lists and spec tables with few common
+    words of any language count as English."""
+    letters = len(_LETTER.findall(text)) or 1
+    if len(_NONLATIN.findall(text)) / letters > 0.15:
+        return False
+    words = _WORD.findall(text.lower())
+    if len(words) < 20:
+        return True
+    en = sum(w in EN_WORDS for w in words) / len(words)
+    fo = sum(w in FOREIGN_WORDS for w in words) / len(words)
+    return not (fo > 0.06 and fo > en)
+
 
 # Stack Exchange and wiki page furniture that survives tag stripping.
 NOISE = re.compile(
@@ -170,21 +209,39 @@ def _pieces(text: str, budget: int) -> list[str]:
 
 
 class Writer:
-    """Collects chunks into numbered files; keeps consecutive headings distinct.
+    """Collects chunks into numbered files; keeps consecutive headings distinct
+    and drops duplicate copies.
 
     Open WebUI merges consecutive lines with identical heading metadata, so two
     chunks in a row with the same heading would be joined into one oversized
     chunk. A repeated heading gets " (cont.)".
+
+    Some archives hold the same page under several addresses (Ready.gov, iFixit
+    guides listed in several categories). A chunk whose text matches one already
+    written for the pack is skipped, so a search's candidate slots are not
+    filled with copies of one passage.
     """
 
     def __init__(self, out_dir: Path, pack_id: str):
         self.dir, self.pid = out_dir, pack_id
         self.buf: list[str] = []
-        self.size = self.files = self.chunks = 0
+        self.size = self.files = self.chunks = self.duplicates = 0
         self.last: str | None = None
+        self.seen: set[bytes] = set()
         out_dir.mkdir(parents=True, exist_ok=True)
 
+    @staticmethod
+    def _fingerprint(body: str) -> bytes:
+        lines = [x for x in body.split("\n")
+                 if not x.startswith("...") and not x.startswith("Full page with images:")]
+        return hashlib.blake2b("\n".join(lines).strip().encode(), digest_size=12).digest()
+
     def add(self, header: str, body: str) -> None:
+        fp = self._fingerprint(body)
+        if fp in self.seen:
+            self.duplicates += 1
+            return
+        self.seen.add(fp)
         if header == self.last:
             header += " (cont.)"
         self.last = header
@@ -291,10 +348,13 @@ def _start(out_dir: Path) -> bool:
     return True
 
 
-def _finish(out_dir: Path, w: Writer, articles: int) -> dict:
+def _finish(out_dir: Path, w: Writer, articles: int, foreign: int = 0) -> dict:
     w.flush()
-    (out_dir / ".done").write_text(f"{FORMAT}\n{articles} articles\n{w.chunks} chunks\n")
-    return {"files": w.files, "articles": articles, "chunks": w.chunks}
+    (out_dir / ".done").write_text(f"{FORMAT}\n{articles} articles\n{w.chunks} chunks\n"
+                                   f"{w.duplicates} duplicate chunks skipped\n"
+                                   f"{foreign} non-English articles skipped\n")
+    return {"files": w.files, "articles": articles, "chunks": w.chunks,
+            "duplicates": w.duplicates, "foreign": foreign}
 
 
 # ------------------------------------------------------------------ ZIM
@@ -344,20 +404,24 @@ def chunk_zim(zim_path: Path, out_dir: Path, pack_id: str, display: str, wiki_ba
     if not _start(out_dir):
         return {"files": len(list(out_dir.glob("*.md"))), "skipped": True}
     book = zim_path.name.rsplit(".", 1)[0]
-    w, articles = Writer(out_dir, pack_id), 0
+    w, articles, foreign = Writer(out_dir, pack_id), 0, 0
     for path, entry_title, raw in iter_pages(zim_path, exclude_regex):
         page_title, blocks = html_to_blocks(raw)
         title = (entry_title or page_title or path).strip()
         paras, size = article_paras(title, blocks)
         if size < MIN_ARTICLE:
             continue
+        if not is_english(title + "\n" + "\n".join(t for _, t, _ in paras)[:4000]):
+            foreign += 1
+            continue
         link = f"{wiki_base.rstrip('/')}/content/{book}/{quote(path)}"
         emit_article(w, display, title, paras, link)
         articles += 1
         if articles % 5000 == 0:
             log(f"  {display}: {articles} articles, {w.chunks} chunks")
-    res = _finish(out_dir, w, articles)
-    log(f"  {display}: {articles} articles, {w.chunks} chunks in {w.files} files")
+    res = _finish(out_dir, w, articles, foreign)
+    log(f"  {display}: {articles} articles, {w.chunks} chunks in {w.files} files "
+        f"({foreign} non-English articles and {w.duplicates} duplicate chunks skipped)")
     return res
 
 

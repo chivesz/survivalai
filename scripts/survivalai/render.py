@@ -171,7 +171,7 @@ def compose_env(cfg: dict, paths: Paths) -> str:
         # WebUI's splitter never cuts them and overlap is not needed.
         "CHUNK_SIZE": "1000",
         "CHUNK_OVERLAP": "0",
-        "RAG_TOP_K": cfg.get("RAG_TOP_K", "25"),
+        "RAG_TOP_K": cfg.get("RAG_TOP_K", "12"),
         "RAG_TOP_K_RERANKER": cfg.get("RAG_TOP_K_RERANKER", "6"),
         "RAG_HYBRID_BM25_WEIGHT": cfg.get("RAG_HYBRID_BM25_WEIGHT", "0.5"),
         "RAG_EMBEDDING_BATCH_SIZE": cfg.get("RAG_EMBEDDING_BATCH_SIZE", "64"),

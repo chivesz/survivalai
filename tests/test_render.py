@@ -91,7 +91,7 @@ def test_compose_env_retrieval_stack(base_cfg, paths):
     assert env["PG_SHARED_BUFFERS"].endswith("MB")
     assert env["EMBED_DIM"] == "768" and env["EMBED_POOLING"] == "cls"
     assert env["RERANK_MODEL_FILE"] == "/models/reranker/r-f16.gguf"
-    assert env["RAG_TOP_K"] == "25" and env["RAG_TOP_K_RERANKER"] == "6"
+    assert env["RAG_TOP_K"] == "12" and env["RAG_TOP_K_RERANKER"] == "6"
     assert env["CHUNK_SIZE"] == "1000"
     assert env["PORT_RERANK"] == "8082"
     # the prefix's trailing space survives Docker Compose's .env parsing

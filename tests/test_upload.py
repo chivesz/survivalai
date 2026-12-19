@@ -167,7 +167,7 @@ def test_assistant_and_medic_setup(base_cfg, library):
         assert srv.model_order[:2] == ["survival-assistant", "survival-medic"]
         # retrieval settings applied through the API
         r = srv.retrieval
-        assert r["ENABLE_RAG_HYBRID_SEARCH"] is True and r["TOP_K"] == 25 and r["TOP_K_RERANKER"] == 6
+        assert r["ENABLE_RAG_HYBRID_SEARCH"] is True and r["TOP_K"] == 12 and r["TOP_K_RERANKER"] == 6
         assert r["RAG_RERANKING_ENGINE"] == "external"
         assert r["RAG_EXTERNAL_RERANKER_URL"] == "http://reranker:8082/v1/rerank"
         e = srv.embedding

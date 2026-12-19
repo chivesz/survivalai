@@ -185,13 +185,16 @@ def _make_zim(path):
         def get_contentprovider(self): return StringProvider(self.b)
         def get_hints(self): return {Hint.FRONT_ARTICLE: True}
 
-    long_text = "Boil water for at least one minute to kill germs. " * 10
+    def text(i, part):
+        return f"Boil water source {i} ({part}) for at least one minute to kill germs. " * 10
+
     with Creator(str(path)).config_indexing(False, "eng") as c:
         c.set_mainpath("Water_0")
         for i in range(5):
             c.add_item(Page(f"Water_{i}", f"Water {i}",
-                            f"<h1>Water {i}</h1><p>{long_text}</p><h2>Storage</h2><p>{long_text}</p>"))
-        c.add_item(Page("Water_0/es", "Agua", f"<p>{long_text}</p>"))
+                            f"<h1>Water {i}</h1><p>{text(i, 'intro')}</p>"
+                            f"<h2>Storage</h2><p>{text(i, 'storage')}</p>"))
+        c.add_item(Page("Water_0/es", "Agua", f"<p>{text(9, 'es')}</p>"))
         c.add_item(Page("Stub", "Stub", "<p>too short</p>"))
         c.add_item(Page("main.css", "css", "body{}", "text/css"))
         c.add_metadata("Title", "Test")
@@ -283,3 +286,60 @@ def test_chunk_pdfs_skips_index_and_contents(tmp_path):
     assert res["articles"] == 1
     chunks, _ = _written_chunks(out)
     assert chunks[0].startswith("# Where There Is No Doctor > Ch. 10")
+
+
+# ---------------------------------------------------------------- language and duplicates
+
+@pytest.mark.parametrize("text,english", [
+    ("Boil the water for one minute and let it cool before you drink it. " * 3, True),
+    ("Brand Name: Kenmore | Model Number: 596.6115 | Refrigerator Style: Bottom Freezer | "
+     "Defrost Type: Automatic | Capacity: 18 cu ft | Width: 30 in | Height: 66 in | Color: White", True),
+    ("Mantenga los refrigeradores y congeladores cerrados. Utilice un generador, pero sólo al aire "
+     "libre y lejos de las ventanas. No utilice estufas para calentar la casa y siga las instrucciones.", False),
+    ("Si vous êtes sous avertissement d'inondation, trouvez un abri sûr tout de suite et ne marchez "
+     "pas dans les eaux de crue. Restez à l'écart des ponts sur les eaux qui coulent vite pour la sécurité.", False),
+    ("Подготовьтесь сейчас: составьте план экстренной связи и соберите набор на случай чрезвычайной ситуации.", False),
+    ("Ang ilan sa mga mapagkukunang ito ay maaaring makukuha lamang sa Ingles at ang mga plano ay para sa "
+     "mga lokasyon ng tahanan at trabaho ng pamilya sa panahon ng bagyo ng mga tao na nasa lugar.", False),
+])
+def test_is_english(text, english):
+    assert extract.is_english(text) is english
+
+
+def test_duplicate_chunks_are_skipped(tmp_path):
+    w = extract.Writer(tmp_path, "t")
+    body = "Keep refrigerator doors closed during a power outage."
+    extract.emit_article(w, "Ready.gov", "Power Outages", [((), body, None)], link="http://w/a")
+    extract.emit_article(w, "Ready.gov", "Power Outages (copy)", [((), body, None)], link="http://w/b")
+    w.flush()
+    chunks, _ = _written_chunks(tmp_path)
+    assert len(chunks) == 1 and w.duplicates == 1
+
+
+def test_chunk_zim_skips_translations(tmp_path):
+    libzim = pytest.importorskip("libzim.writer")
+
+    class Page(libzim.Item):
+        def __init__(self, p, title, body):
+            super().__init__()
+            self.p, self.t, self.b = p, title, body
+        def get_path(self): return self.p
+        def get_title(self): return self.t
+        def get_mimetype(self): return "text/html"
+        def get_contentprovider(self): return libzim.StringProvider(self.b)
+        def get_hints(self): return {libzim.Hint.FRONT_ARTICLE: True}
+
+    en = "<p>" + "Keep refrigerator and freezer doors closed to keep food cold. " * 8 + "</p>"
+    es = "<p>" + "Mantenga los refrigeradores y congeladores cerrados para que la comida esté fría. " * 8 + "</p>"
+    zim = tmp_path / "ready.gov_en_all_2026-10.zim"
+    with libzim.Creator(str(zim)).config_indexing(False, "eng") as c:
+        c.set_mainpath("outages")
+        c.add_item(Page("outages", "Power Outages", en))
+        c.add_item(Page("outages-copy", "Power Outages", en))          # same page, second address
+        c.add_item(Page("apagones", "Apagones", es))
+        c.add_metadata("Title", "Ready")
+        c.add_metadata("Language", "eng")
+    res = extract.chunk_zim(zim, tmp_path / "out", "readygov", "Ready.gov", "https://w", log=lambda m: None)
+    assert res["foreign"] == 1 and res["duplicates"] >= 1
+    chunks, raw = _written_chunks(tmp_path / "out")
+    assert "Mantenga" not in raw and len(chunks) == res["chunks"]
