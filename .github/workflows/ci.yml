@@ -1,0 +1,32 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: pip install -r scripts/requirements.txt pytest shellcheck-py
+      - name: Shellcheck
+        run: shellcheck -x -P installer/lib:installer install.sh bin/survivalai update.sh uninstall.sh installer/mdns-publish.sh installer/survivalai-install installer/lib/*.sh
+      - name: Tests
+        run: python -m pytest -q
+      - name: Compose files parse with generated settings
+        run: |
+          mkdir -p /tmp/run && touch /tmp/run/models.ini /tmp/run/Caddyfile
+          for b in nvidia amd amd-vulkan cpu; do
+            python tests/render_env.py "$b" /tmp/run/.env
+            files=$(grep ^COMPOSE_FILE= /tmp/run/.env | cut -d= -f2- | tr ':' '\n' | sed 's/^/-f /')
+            docker compose --env-file /tmp/run/.env -p survivalai $files config -q
+          done
+      - name: Installer dry run
+        run: |
+          printf 'ID=ubuntu\nVERSION_ID="24.04"\nPRETTY_NAME="Ubuntu 24.04 LTS"\n' > /tmp/os-release
+          SAI_OS_RELEASE=/tmp/os-release ./installer/survivalai-install --dry-run --yes --backend cpu --preset essentials

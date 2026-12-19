@@ -1,0 +1,16 @@
+# NVIDIA GPU access for the chat model and the build-time embedder.
+# Requires the NVIDIA driver and nvidia-container-toolkit on the host.
+x-nvidia: &nvidia
+  deploy:
+    resources:
+      reservations:
+        devices:
+          - driver: nvidia
+            count: all
+            capabilities: [gpu]
+
+services:
+  llama:
+    <<: *nvidia
+  embed-gpu:
+    <<: *nvidia

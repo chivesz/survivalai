@@ -1,0 +1,14 @@
+# AMD (or Intel) GPU access through Vulkan. Works on cards ROCm does not
+# support; usually somewhat slower than ROCm on cards it does.
+x-vulkan: &vulkan
+  devices:
+    - /dev/dri
+  group_add:
+    - "${VIDEO_GID}"
+    - "${RENDER_GID}"
+
+services:
+  llama:
+    <<: *vulkan
+  embed-gpu:
+    <<: *vulkan

@@ -1,0 +1,127 @@
+# SurvivalAI services.
+#
+# Do not run this file directly: the installer writes $RUN_DIR/.env with the
+# image names, paths and the GPU override for your hardware. Use the
+# `survivalai` command, or:
+#   cd /srv/survivalai/run && docker compose <command>
+#
+# Every backend port is bound to 127.0.0.1. Docker's own port publishing
+# bypasses the host firewall, so nothing but Caddy is reachable from the LAN.
+# Caddy uses host networking and is the single entry point.
+
+x-llama-common: &llama-common
+  restart: unless-stopped
+  volumes:
+    - ${DATA_DIR}/models:/models:ro
+  logging:
+    driver: json-file
+    options: {max-size: "20m", max-file: "3"}
+
+services:
+  # Chat model, llama.cpp router mode. One model loaded at a time; the
+  # preset file lists the default and (optionally) the other flavor.
+  # Stopped during the database build so the GPU is free for embedding.
+  llama:
+    <<: *llama-common
+    image: ${LLAMA_IMAGE}
+    container_name: survivalai-llama
+    command: >
+      --models-preset /config/models.ini
+      --models-max 1
+      --host 0.0.0.0 --port 8080
+      --metrics
+    volumes:
+      - ${DATA_DIR}/models:/models:ro
+      - ${RUN_DIR}/models.ini:/config/models.ini:ro
+    ports:
+      - "127.0.0.1:${PORT_LLAMA}:8080"
+
+  # Embedding server on the GPU, used only while the database is built.
+  embed-gpu:
+    <<: *llama-common
+    image: ${LLAMA_IMAGE}
+    container_name: survivalai-embed-gpu
+    command: >
+      -m ${EMBED_MODEL_FILE} --alias ${EMBED_MODEL_NAME}
+      --embedding -ngl 99 -c ${EMBED_CTX} -b 8192 -ub ${EMBED_CTX} --parallel 8
+      --host 0.0.0.0 --port 8081
+    networks:
+      default:
+        aliases: [embedder]
+    ports:
+      - "127.0.0.1:${PORT_EMBED}:8081"
+
+  # Embedding server on the CPU, for day-to-day use (each question embeds one
+  # short query, so the CPU is plenty and the GPU stays with the chat model).
+  embed:
+    <<: *llama-common
+    image: ${LLAMA_CPU_IMAGE}
+    container_name: survivalai-embed
+    command: >
+      -m ${EMBED_MODEL_FILE} --alias ${EMBED_MODEL_NAME}
+      --embedding -ngl 0 -c ${EMBED_CTX} -b 8192 -ub ${EMBED_CTX} --parallel 4
+      --host 0.0.0.0 --port 8081
+    networks:
+      default:
+        aliases: [embedder]
+    ports:
+      - "127.0.0.1:${PORT_EMBED}:8081"
+
+  open-webui:
+    image: ${OWUI_IMAGE}
+    container_name: survivalai-open-webui
+    restart: unless-stopped
+    volumes:
+      - ${DATA_DIR}/open-webui:/app/backend/data
+    environment:
+      WEBUI_URL: ${WEBUI_URL}
+      WEBUI_NAME: ${WEBUI_NAME}
+      WEBUI_AUTH: ${WEBUI_AUTH}
+      WEBUI_SECRET_KEY: ${WEBUI_SECRET_KEY}
+      ENABLE_OLLAMA_API: "False"
+      ENABLE_OPENAI_API: "True"
+      OPENAI_API_BASE_URL: http://llama:8080/v1
+      OPENAI_API_KEY: ${LLAMA_API_KEY}
+      DEFAULT_MODELS: ${DEFAULT_MODEL}
+      # Embeddings come from our own llama.cpp server (GPU during the build,
+      # CPU afterwards; both answer at the same address).
+      RAG_EMBEDDING_ENGINE: openai
+      RAG_OPENAI_API_BASE_URL: http://embedder:8081/v1
+      RAG_OPENAI_API_KEY: none
+      RAG_EMBEDDING_MODEL: ${EMBED_MODEL_NAME}
+      RAG_EMBEDDING_BATCH_SIZE: ${RAG_EMBEDDING_BATCH_SIZE}
+      CHUNK_SIZE: ${CHUNK_SIZE}
+      CHUNK_OVERLAP: ${CHUNK_OVERLAP}
+      RAG_TOP_K: ${RAG_TOP_K}
+      ENABLE_WEB_SEARCH: "False"
+      ENABLE_VERSION_UPDATE_CHECK: "False"
+      OFFLINE_MODE: "True"
+      HF_HUB_OFFLINE: "1"
+      ANONYMIZED_TELEMETRY: "False"
+      DO_NOT_TRACK: "True"
+      SCARF_NO_ANALYTICS: "True"
+    ports:
+      - "127.0.0.1:${PORT_WEBUI}:8080"
+    logging:
+      driver: json-file
+      options: {max-size: "20m", max-file: "3"}
+
+  kiwix:
+    image: ${KIWIX_IMAGE}
+    container_name: survivalai-kiwix
+    restart: unless-stopped
+    command: "*.zim"
+    volumes:
+      - ${DATA_DIR}/zim:/data:ro
+    ports:
+      - "127.0.0.1:${PORT_KIWIX}:8080"
+
+  caddy:
+    image: ${CADDY_IMAGE}
+    container_name: survivalai-caddy
+    restart: unless-stopped
+    network_mode: host
+    volumes:
+      - ${RUN_DIR}/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ${DATA_DIR}/caddy/data:/data
+      - ${DATA_DIR}/caddy/config:/config

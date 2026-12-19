@@ -1,0 +1,150 @@
+# SurvivalAI content packs
+#
+# Everything is downloaded from the original publisher at install time and is
+# never rehosted by this project. Respect each source's license.
+#
+# Source types
+#   pdf          fixed URLs. optional: true means a dead link is logged and skipped.
+#   pdf_pattern  URLs built from a pattern, newest edition first. Parts that do not
+#                exist (HTTP 404) are skipped. Used for publishers that rename files
+#                per edition.
+#   zim          Kiwix archive. Resolved through the Kiwix OPDS catalog by name so
+#                the newest version is always used; falls back to a catalog search
+#                and then the download.kiwix.org directory listing.
+#
+# Sizes are from the prototype build (December 2026) and only used for the
+# disk-space estimate. text_mb is what ends up in the database.
+
+packs:
+  - id: fm21-76
+    name: US Army FM 21-76 Survival Manual
+    category: Survival
+    license: Public domain (US government work)
+    download_mb: 36
+    text_mb: 2
+    source:
+      type: pdf
+      files:
+        - url: https://archive.org/download/MManuals/UsMarineCorps-Survival-Mcrp3-02f.pdf
+          name: FM-21-76-Survival.pdf
+        - url: https://biotech.law.lsu.edu/blaw/DOD/fm3-05-70.pdf
+          name: FM-3-05-70-Survival-2002.pdf
+          optional: true
+
+  - id: wtnd
+    name: Where There Is No Doctor
+    category: Medical
+    license: Hesperian Open Copyright (free, non-commercial; credit Hesperian)
+    download_mb: 14
+    text_mb: 3
+    source:
+      type: pdf_pattern
+      url: https://hesperian.org/wp-content/uploads/pdf/en_wtnd_{year}/en_wtnd_{year}_{part}.pdf
+      name: WTND-{year}-{part}.pdf
+      years_back: 4          # try current year, then up to 4 years older
+      parts: [fm, intr, "01", "02", "03", "04", "05", "06", "07", "08", "09", "10",
+              "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21",
+              "22", "23", gp, vocab, resc, indx, bm]
+      min_parts: 10          # an edition with fewer parts found is skipped
+
+  - id: readygov
+    name: Ready.gov
+    category: Preparedness
+    license: Public domain (US government work)
+    download_mb: 1970
+    text_mb: 10
+    source:
+      type: zim
+      names: [www.ready.gov_en]
+      query: ready.gov
+      dir: zimit
+
+  - id: appropedia
+    name: Appropedia
+    category: Appropriate technology
+    license: CC BY-SA
+    download_mb: 555
+    text_mb: 91
+    source:
+      type: zim
+      names: [appropedia_en_all_maxi]
+      query: appropedia
+      dir: other
+      # Appropedia includes translated copies as Page/es, Page/fr, ...
+      exclude_path_regex: '/(?:[a-z]{2,3}|[a-z]{2}-[a-z]{2,4}|zh-han[st])$'
+
+  - id: lowtech
+    name: Low-Tech Magazine
+    category: Appropriate technology
+    license: CC BY-NC-SA (per site)
+    download_mb: 668
+    text_mb: 14
+    source:
+      type: zim
+      names: [solar.lowtechmagazine.com_en_all, lowtechmagazine.com_en_all, www.lowtechmagazine.com_en]
+      query: low-tech magazine
+      dir: zimit
+
+  - id: gardening-se
+    name: Gardening and Landscaping Q&A
+    category: Food
+    license: CC BY-SA (Stack Exchange)
+    download_mb: 889
+    text_mb: 64
+    source:
+      type: zim
+      names: [gardening.stackexchange.com_en_all]
+      query: gardening stackexchange
+      dir: stack_exchange
+
+  - id: homebrew-se
+    name: Homebrewing Q&A
+    category: Food
+    license: CC BY-SA (Stack Exchange)
+    download_mb: 35
+    text_mb: 24
+    source:
+      type: zim
+      names: [homebrew.stackexchange.com_en_all]
+      query: homebrewing stackexchange
+      dir: stack_exchange
+
+  - id: mechanics-se
+    name: Motor Vehicle Mechanics Q&A
+    category: Repair
+    license: CC BY-SA (Stack Exchange)
+    download_mb: 325
+    text_mb: 103
+    source:
+      type: zim
+      names: [mechanics.stackexchange.com_en_all]
+      query: mechanics stackexchange
+      dir: stack_exchange
+
+  - id: ifixit
+    name: iFixit repair guides
+    category: Repair
+    license: CC BY-NC-SA
+    download_mb: 4000
+    text_mb: 417
+    source:
+      type: zim
+      names: [ifixit_en_all]
+      query: ifixit
+      dir: ifixit
+
+presets:
+  essentials:
+    name: Essentials
+    description: Survival manual, medical handbook, Ready.gov, Appropedia
+    packs: [fm21-76, wtnd, readygov, appropedia]
+  standard:
+    name: Standard
+    description: Essentials plus Low-Tech Magazine and the gardening, homebrewing and mechanics Q&A sites
+    packs: [fm21-76, wtnd, readygov, appropedia, lowtech, gardening-se, homebrew-se, mechanics-se]
+  everything:
+    name: Everything
+    description: Standard plus iFixit repair guides
+    packs: [fm21-76, wtnd, readygov, appropedia, lowtech, gardening-se, homebrew-se, mechanics-se, ifixit]
+
+default_preset: standard

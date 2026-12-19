@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SurvivalAI</title>
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 3 3 28h26z' fill='%23d97706'/%3E%3C/svg%3E">
+</head>
+<body>
+<header>
+  <h1 id="title">SurvivalAI</h1>
+  <p id="subtitle" class="dim">Offline assistant and reference library</p>
+</header>
+
+<nav id="buttons" class="buttons"></nav>
+
+<main class="grid">
+  <section class="card" id="card-gpu">
+    <h2>GPU</h2>
+    <div class="name" id="gpu-name">-</div>
+    <div class="meter"><span id="gpu-bar"></span></div>
+    <div class="row"><span>Load</span><span id="gpu-util">-</span></div>
+    <div class="row"><span>Temperature</span><span id="gpu-temp">-</span></div>
+    <div class="row"><span>Power</span><span id="gpu-power">-</span></div>
+  </section>
+
+  <section class="card" id="card-vram">
+    <h2>VRAM</h2>
+    <div class="big" id="vram-text">-</div>
+    <div class="meter"><span id="vram-bar"></span></div>
+  </section>
+
+  <section class="card">
+    <h2>CPU</h2>
+    <div class="name" id="cpu-name">-</div>
+    <div class="meter"><span id="cpu-bar"></span></div>
+    <div class="row"><span>Load</span><span id="cpu-pct">-</span></div>
+    <div class="row"><span>Load average</span><span id="cpu-load">-</span></div>
+  </section>
+
+  <section class="card">
+    <h2>Memory</h2>
+    <div class="big" id="mem-text">-</div>
+    <div class="meter stacked"><span id="mem-model" class="model"></span><span id="mem-prog" class="prog"></span></div>
+    <div class="row"><span><i class="dot model"></i>Model</span><span id="mem-model-t">-</span></div>
+    <div class="row"><span><i class="dot prog"></i>Programs</span><span id="mem-prog-t">-</span></div>
+  </section>
+
+  <section class="card">
+    <h2>Disk</h2>
+    <div class="big" id="disk-text">-</div>
+    <div class="meter"><span id="disk-bar"></span></div>
+    <div class="row"><span>Free</span><span id="disk-free">-</span></div>
+  </section>
+
+  <section class="card wide">
+    <h2>Survival Library database</h2>
+    <div class="row"><span>Status</span><span id="db-state">-</span></div>
+    <div id="db-progress" hidden>
+      <div class="meter"><span id="db-bar"></span></div>
+      <div class="row"><span id="db-pct">-</span><span id="db-eta">-</span></div>
+      <div class="row dim"><span>Loading</span><span id="db-current">-</span></div>
+    </div>
+    <div class="row"><span>Documents</span><span id="db-docs">-</span></div>
+    <div class="row"><span>Chunks</span><span id="db-chunks">-</span></div>
+    <div class="row"><span>Size</span><span id="db-size">-</span></div>
+  </section>
+</main>
+
+<p id="cert" class="dim center" hidden>
+  First visit from a new phone or PC? <a href="#" id="cert-link">Download the root certificate</a>
+  and mark it as trusted to remove the browser's security warning.
+</p>
+
+<footer>
+  <span id="foot-model">Model: -</span>
+  <span id="foot-task"></span>
+  <span id="foot-timers"></span>
+</footer>
+
+<script src="app.js"></script>
+</body>
+</html>

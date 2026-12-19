@@ -1,0 +1,116 @@
+# SurvivalAI model manifest
+#
+# Each entry is one chat model the installer can offer. File names, sizes and
+# checksums are NOT listed here: the installer looks them up from the Hugging
+# Face API at install time (repo + quant pattern), so new uploads and split
+# files are handled without editing this file.
+#
+# Fields
+#   id            stable key used in config and on the command line
+#   name          display name; also the base of the model name shown in the UIs
+#   family        short description shown in the picker
+#   approx_gb     rough download size per flavor, for the picker only
+#   min_ram_gb    minimum system RAM for this model to run at all
+#   tiers         when to recommend it. First matching tier wins.
+#                   backend: nvidia | amd | cpu | any
+#                   min_vram_gb / min_ram_gb: thresholds
+#                   n_cpu_moe: MoE expert layers kept in system RAM (0 = all on GPU)
+#                   ngl: GPU layers (99 = all)
+#                   ctx: context size
+#                   speed: expected speed text for the picker (estimate)
+#   flavors       stock and/or uncensored builds
+#                   repo: Hugging Face repo
+#                   quant: list of quant patterns tried in order (case-insensitive
+#                          substring match on the GGUF file name)
+#                   license: license of the weights, shown at install
+#   args          extra llama.cpp preset keys (written to models.ini as-is)
+#
+# Tier numbers are starting points from the prototype (RTX 3060 Ti 8 GB,
+# 32 GB DDR4) and need confirming on more hardware. See docs/TESTING.md.
+
+models:
+  - id: qwen4-35b-a3b
+    name: Qwen4-35B-A3B
+    family: "35B mixture-of-experts, 3B active. Best quality; the prototype model."
+    approx_gb: 21
+    min_ram_gb: 28
+    tiers:
+      - {backend: any, min_vram_gb: 22, min_ram_gb: 32, ngl: 99, n_cpu_moe: 0, ctx: 65536, speed: "60-100 tok/s"}
+      - {backend: any, min_vram_gb: 15, min_ram_gb: 32, ngl: 99, n_cpu_moe: 18, ctx: 65536, speed: "35-50 tok/s"}
+      - {backend: any, min_vram_gb: 11, min_ram_gb: 32, ngl: 99, n_cpu_moe: 28, ctx: 65536, speed: "25-40 tok/s"}
+      - {backend: any, min_vram_gb: 7.5, min_ram_gb: 30, ngl: 99, n_cpu_moe: 37, ctx: 65536, speed: "20-30 tok/s (prototype: 3060 Ti 8 GB)"}
+      - {backend: cpu, min_vram_gb: 0, min_ram_gb: 48, ngl: 0, n_cpu_moe: 0, ctx: 32768, speed: "5-12 tok/s"}
+    flavors:
+      stock:
+        repo: unsloth/Qwen4-35B-A3B-GGUF
+        quant: [UD-Q4_K_M, Q4_K_M]
+        license: Apache-2.0
+      uncensored:
+        repo: synthetic0x/Qwen4-35B-A3B-Heretic-GGUF
+        quant: [UD-Q4_K_M, Q4_K_M, SMX4_L, Q4]
+        license: Apache-2.0 (derivative of Qwen4-35B-A3B)
+    args:
+      flash-attn: "on"
+      jinja: "true"
+      override-tensor: per_layer_token_embd=CPU
+      load-mode: mmap
+      lazy-mode: "on"
+      spec-type: draft-mtp
+      spec-draft-n-max: "2"
+      temp: "0.7"
+      top-p: "0.8"
+      top-k: "20"
+      min-p: "0"
+      presence-penalty: "1.5"
+
+  - id: qwen3.5-9b
+    name: Qwen3.5-9B
+    family: "9B dense. Good fit for 6-8 GB cards with 16 GB RAM."
+    approx_gb: 6
+    min_ram_gb: 12
+    tiers:
+      - {backend: any, min_vram_gb: 7, min_ram_gb: 12, ngl: 99, n_cpu_moe: 0, ctx: 32768, speed: "40-60 tok/s"}
+      - {backend: any, min_vram_gb: 5, min_ram_gb: 12, ngl: 28, n_cpu_moe: 0, ctx: 16384, speed: "15-25 tok/s"}
+      - {backend: cpu, min_vram_gb: 0, min_ram_gb: 16, ngl: 0, n_cpu_moe: 0, ctx: 16384, speed: "4-8 tok/s"}
+    flavors:
+      stock:
+        repo: unsloth/Qwen3.5-9B-GGUF
+        quant: [Q4_K_M]
+        license: Apache-2.0
+    args:
+      flash-attn: "on"
+      jinja: "true"
+      temp: "0.7"
+      top-p: "0.8"
+      top-k: "20"
+
+  - id: qwen3.5-4b
+    name: Qwen3.5-4B
+    family: "4B dense. For CPU-only machines and small GPUs."
+    approx_gb: 3
+    min_ram_gb: 8
+    tiers:
+      - {backend: any, min_vram_gb: 3.5, min_ram_gb: 8, ngl: 99, n_cpu_moe: 0, ctx: 32768, speed: "60+ tok/s"}
+      - {backend: cpu, min_vram_gb: 0, min_ram_gb: 8, ngl: 0, n_cpu_moe: 0, ctx: 16384, speed: "8-15 tok/s"}
+    flavors:
+      stock:
+        repo: unsloth/Qwen3.5-4B-GGUF
+        quant: [Q4_K_M]
+        license: Apache-2.0
+      uncensored:
+        repo: mradermacher/Qwen3.5-4B-heretic-i1-GGUF
+        quant: [i1-Q4_K_M, Q4_K_M]
+        license: Apache-2.0 (derivative of Qwen3.5-4B)
+    args:
+      flash-attn: "on"
+      jinja: "true"
+
+# Embedding model. Served by its own llama.cpp instance so it runs on NVIDIA,
+# AMD or CPU the same way; Open WebUI talks to it as an OpenAI-compatible
+# embedding engine.
+embedding:
+  id: bge-small-en-v1.5
+  repo: ggml-org/bge-small-en-v1.5-Q8_0-GGUF
+  quant: [q8_0]
+  ctx: 512
+  license: MIT

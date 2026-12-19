@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# survivalai: day-to-day control of an installed SurvivalAI system.
+set -Eeuo pipefail
+
+SAI_REPO="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+export SAI_REPO
+# shellcheck source=../installer/lib/common.sh
+. "$SAI_REPO/installer/lib/common.sh"
+[ -f "$SAI_CONFIG" ] && SAI_DATA_DIR="$(cfg_get DATA_DIR "$SAI_DATA_DIR")"
+SAI_RUN_DIR="$SAI_DATA_DIR/run"
+export SURVIVALAI_CONFIG="$SAI_CONFIG"
+# shellcheck source=../installer/lib/detect.sh
+. "$SAI_REPO/installer/lib/detect.sh"
+# shellcheck source=../installer/lib/services.sh
+. "$SAI_REPO/installer/lib/services.sh"
+
+need_root() { [ "$(id -u)" = 0 ] || die "this command needs root: sudo survivalai $*"; }
+
+usage() {
+  cat <<'EOF'
+Usage: survivalai <command>
+
+  status           services, mode, loaded model and database progress
+  urls             addresses for this machine
+  mode chat        GPU to the chat model, embedding on CPU (normal use)
+  mode build       stop the chat model, embedding on GPU (for loading documents)
+  rebuild-db       retry failed files / load newly added packs, then back to chat mode
+  progress         database build progress
+  test             ask the Survival Assistant a test question
+  logs [service]   follow logs: llama, embed, embed-gpu, open-webui, kiwix, caddy,
+                   stats, install
+  restart          restart all services
+  render           regenerate the Caddyfile, models.ini and compose settings
+  install [opts]   run the installer again (continues or re-applies)
+  update           update SurvivalAI, container images and (optionally) the library
+  uninstall        remove SurvivalAI
+EOF
+}
+
+cmd="${1:-help}"; shift || true
+case "$cmd" in
+  status)
+    printf 'Mode: %s\n' "$(cat "$SAI_STATE_DIR/mode" 2>/dev/null || echo unknown)"
+    printf 'Model: %s (%s) on %s\n' "$(cfg_get MODEL_ID)" "$(cfg_get MODEL_FLAVOR)" "$(cfg_get BACKEND)"
+    py progress || true
+    sai_compose ps
+    systemctl --no-pager --lines=0 status survivalai-stats survivalai-mdns 2>/dev/null | grep -E '●|Active:' || true
+    ;;
+  urls)
+    py urls | "$SAI_VENV/bin/python" -c 'import json,sys; [print(f"{k:5} {v}") for k,v in json.load(sys.stdin).items()]'
+    ip="$(primary_ip)"; [ -n "$ip" ] && echo "ip    http://$ip"
+    ;;
+  mode)
+    need_root mode
+    case "${1:-}" in
+      chat) mode_chat ;;
+      build) mode_build ;;
+      *) die "usage: survivalai mode chat|build" ;;
+    esac
+    ;;
+  rebuild-db)
+    need_root rebuild-db
+    set_task "Rebuilding the database"
+    py extract
+    restart_kiwix
+    mode_build
+    rc=0; py build-db || rc=$?
+    mode_chat
+    set_task ""
+    exit "$rc"
+    ;;
+  progress) py progress ;;
+  test) py selftest ;;
+  logs)
+    svc="${1:-}"
+    case "$svc" in
+      ""|install) tail -n 200 -f "$SAI_LOG_DIR/install.log" ;;
+      stats) journalctl -fu survivalai-stats ;;
+      mdns) journalctl -fu survivalai-mdns ;;
+      *) sai_compose logs -f --tail 200 "$svc" ;;
+    esac
+    ;;
+  restart)
+    need_root restart
+    sai_compose restart
+    systemctl restart survivalai-stats survivalai-mdns
+    ;;
+  render)
+    need_root render
+    py render --model-files "$(py model-files)"
+    sai_compose up -d --force-recreate caddy
+    ;;
+  install) exec "$SAI_REPO/installer/survivalai-install" "$@" ;;
+  update) exec "$SAI_REPO/update.sh" "$@" ;;
+  uninstall) exec "$SAI_REPO/uninstall.sh" "$@" ;;
+  help|-h|--help) usage ;;
+  *) usage >&2; exit 2 ;;
+esac

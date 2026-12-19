@@ -1,0 +1,20 @@
+# AMD GPU access through ROCm. The amdgpu kernel driver must expose
+# /dev/kfd and /dev/dri. Nothing ROCm-related is installed on the host; the
+# llama.cpp ROCm image carries the user-space libraries.
+x-amd: &amd
+  devices:
+    - /dev/kfd
+    - /dev/dri
+  group_add:
+    - "${VIDEO_GID}"
+    - "${RENDER_GID}"
+  security_opt:
+    - seccomp=unconfined
+  environment:
+    HSA_OVERRIDE_GFX_VERSION: ${HSA_OVERRIDE_GFX_VERSION:-}
+
+services:
+  llama:
+    <<: *amd
+  embed-gpu:
+    <<: *amd

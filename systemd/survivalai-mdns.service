@@ -1,0 +1,14 @@
+[Unit]
+Description=SurvivalAI .local names (mDNS)
+After=network-online.target avahi-daemon.service
+Wants=network-online.target
+Requires=avahi-daemon.service
+
+[Service]
+Type=simple
+ExecStart=@SAI_REPO@/installer/mdns-publish.sh
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

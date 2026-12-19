@@ -1,0 +1,124 @@
+#!/usr/bin/env bash
+# SurvivalAI installer. Normally started by install.sh; safe to re-run at any
+# time: finished steps are skipped and interrupted downloads and uploads resume.
+set -Eeuo pipefail
+
+SAI_REPO="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+export SAI_REPO
+
+usage() {
+  cat <<'EOF'
+Usage: survivalai-install [options]
+
+Interactive by default. Every question can be answered with an option for an
+unattended install (add --yes to accept defaults for anything not given).
+
+  --backend nvidia|amd|cpu   hardware that runs the model
+  --amd-runtime rocm|vulkan  AMD only
+  --model ID                 model id from manifest/models.yaml
+  --flavor stock|uncensored  default model flavor
+  --both-flavors yes|no      also download the other flavor
+  --preset NAME              essentials | standard | everything
+  --packs a,b,c              explicit pack ids instead of a preset
+  --hostname NAME            base .local name (default survivalai)
+  --https yes|no             HTTPS with a private CA (default yes)
+  --auth yes|no              require login for the chat (default no)
+  --admin-email EMAIL        with --auth yes; password from $SURVIVALAI_ADMIN_PASSWORD
+  --data-dir PATH            where models and the library go (default /srv/survivalai)
+  --yes                      accept defaults, never prompt
+  --dry-run                  show what would happen; change nothing
+  --redo STEP                run one finished step again (see: --list-steps)
+  --reconfigure              ask the questions again (keeps downloads)
+  --force-os                 try on an unsupported OS
+  --list-steps               print the step names
+  -h, --help                 this help
+EOF
+}
+
+STEPS=(preflight select_model select_content select_network deps download start_base build_db chat_mode assistant)
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --backend) OPT_BACKEND="$2"; shift ;;
+    --amd-runtime) OPT_AMD_RUNTIME="$2"; shift ;;
+    --model) OPT_MODEL="$2"; shift ;;
+    --flavor) OPT_FLAVOR="$2"; shift ;;
+    --both-flavors) OPT_BOTH="$2"; shift ;;
+    --preset) OPT_PRESET="$2"; shift ;;
+    --packs) OPT_PACKS="$2"; shift ;;
+    --hostname) OPT_HOSTNAME="$2"; shift ;;
+    --https) OPT_HTTPS="$2"; shift ;;
+    --auth) OPT_AUTH="$2"; shift ;;
+    --admin-email) OPT_ADMIN_EMAIL="$2"; shift ;;
+    --data-dir) SAI_DATA_DIR="$2"; SAI_DATA_DIR_SET=1; shift ;;
+    --yes|-y) ASSUME_YES=1 ;;
+    --dry-run) DRY_RUN=1 ;;
+    --redo) REDO_STEP="$2"; shift ;;
+    --reconfigure) RECONFIGURE=1 ;;
+    --force-os) FORCE_OS=1 ;;
+    --resume) RESUMED=1 ;;
+    --list-steps) printf '%s\n' "${STEPS[@]}"; exit 0 ;;
+    -h|--help) usage; exit 0 ;;
+    *) echo "unknown option: $1" >&2; usage >&2; exit 2 ;;
+  esac
+  shift
+done
+export OPT_BACKEND OPT_AMD_RUNTIME OPT_MODEL OPT_FLAVOR OPT_BOTH OPT_PRESET OPT_PACKS \
+  OPT_HOSTNAME OPT_HTTPS OPT_AUTH OPT_ADMIN_EMAIL DRY_RUN ASSUME_YES FORCE_OS REDO_STEP 2>/dev/null || true
+
+# shellcheck source=lib/common.sh
+. "$SAI_REPO/installer/lib/common.sh"
+# A saved data dir wins over the default on re-runs.
+if [ -z "${SAI_DATA_DIR_SET:-}" ] && [ -f "$SAI_CONFIG" ]; then
+  SAI_DATA_DIR="$(cfg_get DATA_DIR "$SAI_DATA_DIR")"
+fi
+SAI_RUN_DIR="$SAI_DATA_DIR/run"
+# shellcheck source=lib/detect.sh
+. "$SAI_REPO/installer/lib/detect.sh"
+# shellcheck source=lib/services.sh
+. "$SAI_REPO/installer/lib/services.sh"
+# shellcheck source=lib/phases.sh
+. "$SAI_REPO/installer/lib/phases.sh"
+
+if [ -n "${REDO_STEP:-}" ] && [[ " ${STEPS[*]} " != *" $REDO_STEP "* ]]; then
+  die "unknown step '$REDO_STEP'. Steps: ${STEPS[*]}"
+fi
+
+if [ "$DRY_RUN" != 1 ]; then
+  [ "$(id -u)" = 0 ] || die "run as root: curl -fsSL .../install.sh | sudo bash"
+  mkdir -p "$SAI_STATE_DIR"
+  exec 9>"$SAI_STATE_DIR/install.lock"
+  flock -n 9 || die "another installer run is in progress (lock: $SAI_STATE_DIR/install.lock)"
+  start_logging
+else
+  SAI_STATE_DIR="$(mktemp -d)"
+  [ -f "$SAI_CONFIG" ] && cp "$SAI_CONFIG" "$SAI_STATE_DIR/config.env" 2>/dev/null || true
+  SAI_CONFIG="$SAI_STATE_DIR/config.env"
+  log "Dry run: nothing will be changed. Answers and state go to $SAI_STATE_DIR."
+  if [ ! -x "$SAI_VENV/bin/python" ]; then
+    SAI_VENV="$(dirname "$(dirname "$(command -v python3)")")"
+  fi
+fi
+
+export SURVIVALAI_CONFIG="$SAI_CONFIG"
+
+trap 'warn "the installer stopped at line $LINENO. Fix the problem above and run it again; it continues where it left off."; set_task ""' ERR
+
+if [ "${RECONFIGURE:-0}" = 1 ]; then
+  for s in select_model select_content select_network start_base chat_mode assistant; do clear_step "$s"; done
+fi
+
+log "${C_B}SurvivalAI installer${C_0}  (repo: $SAI_REPO)"
+[ "${RESUMED:-0}" = 1 ] && log "Resuming after reboot."
+
+step preflight      "Checking this machine"                      phase_preflight
+step select_model   "Choosing hardware and model"                phase_select_model
+step select_content "Choosing the library"                       phase_select_content
+step select_network "Network options"                            phase_select_network
+step deps           "Installing dependencies"                    phase_deps
+step download       "Downloading the model and library"          phase_download
+step start_base     "Starting services"                          phase_start_base
+step build_db       "Building the database"                      phase_build_db
+step chat_mode      "Switching to chat mode"                     phase_chat_mode
+step assistant      "Setting up the Survival Assistant"          phase_assistant
+phase_finish

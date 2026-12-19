@@ -1,0 +1,19 @@
+[Unit]
+Description=SurvivalAI dashboard and stats
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+Environment=PYTHONPATH=@SAI_REPO@/scripts
+Environment=PYTHONUNBUFFERED=1
+ExecStart=@SAI_REPO@/.venv/bin/python -m survivalai stats-serve
+Restart=always
+RestartSec=5
+# Read-only access to the system is all it needs.
+ProtectSystem=full
+ProtectHome=true
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
