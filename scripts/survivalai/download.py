@@ -19,7 +19,7 @@ UA = "SurvivalAI-installer (+https://github.com/chivesz/survivalai)"
 
 @dataclass
 class Job:
-    kind: str           # model | embedding | pdf | zim
+    kind: str           # model | embedding | reranker | pdf | zim
     pack: str           # pack id, or model id
     url: str
     dest: str
@@ -55,11 +55,13 @@ def plan(cfg: dict, paths: Paths, log=print) -> list[Job]:
             jobs.append(Job("model", f"{model['id']}:{flavor}", f.url,
                             str(paths.models / flavor / f.name), f.size, f.sha256))
 
-    emb = models_doc["embedding"]
-    log(f"Resolving embedding model: {emb['repo']}")
-    for f in hf.resolve(emb["repo"], emb["quant"], s):
-        jobs.append(Job("embedding", emb["id"], f.url,
-                        str(paths.models / "embedding" / f.name), f.size, f.sha256))
+    for kind in ("embedding", "reranker"):
+        spec = models_doc[kind]
+        repo, files = resolve_sources(spec, s, log)
+        log(f"Resolved {kind} model {spec['id']} from {repo}")
+        for f in files:
+            jobs.append(Job(kind, spec["id"], f.url,
+                            str(paths.models / kind / f.name), f.size, f.sha256))
 
     by_id = manifest.packs_by_id(packs_doc)
     for pid in [p for p in cfg.get("PACKS", "").split(",") if p]:
@@ -79,6 +81,23 @@ def plan(cfg: dict, paths: Paths, log=print) -> list[Job]:
         else:
             raise ValueError(f"unknown source type {src['type']} in pack {pid}")
     return jobs
+
+
+def resolve_sources(spec: dict, s=None, log=print) -> tuple[str, list]:
+    """First (repo, files) from spec['sources'] that has a matching GGUF.
+
+    Several repos are listed because community GGUF conversions come and go;
+    the order puts the preferred precision first.
+    """
+    sources = spec.get("sources") or [{"repo": spec["repo"], "quant": spec["quant"]}]
+    errors = []
+    for src in sources:
+        try:
+            return src["repo"], hf.resolve(src["repo"], src["quant"], s)
+        except Exception as ex:  # missing repo, no matching file, gated repo
+            errors.append(f"{src['repo']}: {ex}")
+            log(f"  {src['repo']}: {ex}; trying the next source")
+    raise LookupError(f"no source has a GGUF for {spec['id']}: " + "; ".join(errors))
 
 
 def _plan_pattern(pid: str, src: dict, paths: Paths, s, log) -> list[Job]:

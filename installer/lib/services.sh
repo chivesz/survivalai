@@ -48,7 +48,7 @@ mode_build() {
 # Chat mode: embedding back on the CPU, chat model on the GPU.
 mode_chat() {
   sai_compose stop embed-gpu >/dev/null 2>&1 || true
-  sai_compose up -d embed
+  sai_compose up -d embed reranker
   sai_compose up -d llama
   wait_http "http://127.0.0.1:8081/health" 300 "embedding server" || true
   wait_http "http://127.0.0.1:8080/health" 300 "llama.cpp" || true

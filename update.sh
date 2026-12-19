@@ -55,10 +55,13 @@ if [ "$LIBRARY" = 1 ]; then
 fi
 
 info "Regenerating settings"
+[ -n "$(cfg_get PG_PASSWORD)" ] || cfg_set PG_PASSWORD "$(openssl rand -hex 24)"
 py render --model-files "$(py model-files)"
 
 info "Updating container images"
 sai_compose pull
+mkdir -p "$SAI_DATA_DIR/postgres"
+sai_compose up -d postgres reranker
 sai_compose up -d --force-recreate caddy open-webui
 restart_kiwix
 systemctl restart survivalai-stats survivalai-mdns

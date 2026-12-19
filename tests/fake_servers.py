@@ -16,7 +16,15 @@ class FakeOWUI:
     with 401 until the client signs in again.
     """
 
-    def __init__(self, strict_add=False, expire_every=0, fail_names=()):
+    def __init__(self, strict_add=False, expire_every=0, fail_names=(), corpus=()):
+        # corpus: (text, file name, collection id or None) passages that the
+        # fake search returns for queries sharing a word with the text.
+        self.corpus = list(corpus)
+        self.retrieval = {"TOP_K": 10, "ENABLE_RAG_HYBRID_SEARCH": False}
+        self.embedding = {"RAG_EMBEDDING_ENGINE": "openai", "RAG_EMBEDDING_MODEL": "old",
+                          "RAG_EMBEDDING_BATCH_SIZE": 64, "openai_config": {"url": "x", "key": "y"}}
+        self.model_order = None
+        self.chats: list[dict] = []
         self.strict_add = strict_add
         self.expire_every = expire_every
         self.fail_names = set(fail_names)
@@ -70,6 +78,10 @@ class FakeOWUI:
                     return self._send(200, {"status": outer.files[m.group(1)]["status"]})
                 if self.path == "/api/models":
                     return self._send(200, {"data": [{"id": "Qwen4-35B-A3B Default - Uncensored"}]})
+                if self.path == "/api/v1/retrieval/config":
+                    return self._send(200, outer.retrieval)
+                if self.path == "/api/v1/retrieval/embedding":
+                    return self._send(200, outer.embedding)
                 m = re.match(r"/api/v1/models/model\?id=(.+)$", self.path)
                 if m:
                     mod = outer.models.get(m.group(1))
@@ -130,12 +142,34 @@ class FakeOWUI:
                     outer.models[m.group(1)] = json.loads(raw)
                     return self._send(200, {})
                 if self.path == "/api/v1/configs/models":
-                    outer.default_models = json.loads(raw)["DEFAULT_MODELS"]
+                    d = json.loads(raw)
+                    outer.default_models = d["DEFAULT_MODELS"]
+                    outer.model_order = d.get("MODEL_ORDER_LIST")
                     return self._send(200, {})
+                if self.path == "/api/v1/retrieval/config/update":
+                    outer.retrieval.update(json.loads(raw))
+                    return self._send(200, outer.retrieval)
+                if self.path == "/api/v1/retrieval/embedding/update":
+                    d = json.loads(raw)
+                    if "RAG_EMBEDDING_ENGINE" not in d or "RAG_EMBEDDING_MODEL" not in d:
+                        return self._send(422, {"detail": "missing required field"})
+                    outer.embedding.update(d)
+                    return self._send(200, {"status": True})
+                if self.path == "/api/v1/retrieval/query/collection":
+                    d = json.loads(raw)
+                    words = set(re.findall(r"[a-z]{4,}", d["query"].lower()))
+                    hits = [(t, n) for t, n, cid in outer.corpus
+                            if (cid is None or cid in d["collection_names"])
+                            and words & set(re.findall(r"[a-z]{4,}", t.lower()))]
+                    return self._send(200, {"documents": [[t for t, _ in hits]],
+                                            "metadatas": [[{"name": n} for _, n in hits]],
+                                            "distances": [[1.0] * len(hits)]})
                 if self.path == "/api/chat/completions":
+                    outer.chats.append(json.loads(raw))
                     return self._send(200, {
-                        "choices": [{"message": {"content": "Boil for one minute (FM 21-76)."}}],
-                        "sources": [{"metadata": [{"name": "FM-21-76-Survival.pdf"}]}]})
+                        "choices": [{"message": {"content": "Boil for one minute [1]."}}],
+                        "sources": [{"document": ["Boil water for one minute."],
+                                     "metadata": [{"name": "fm21-76-00001.md"}]}]})
                 return self._send(404, {"detail": "no route"})
 
         self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), H)

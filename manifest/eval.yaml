@@ -1,0 +1,68 @@
+# Test questions for `survivalai eval` (and the short check at the end of the install).
+#
+# A question counts as answered by retrieval when one of the passages handed to
+# the model comes from one of its packs and contains every keyword group.
+# A keyword group lists alternatives separated by "|"; matching ignores case.
+# Questions whose packs are not installed are skipped. Questions with no packs
+# are outside the library: in --full mode the answer should say so.
+#
+# quick: true marks the short subset run at the end of the install.
+
+questions:
+  - {id: q01, quick: true, packs: [wtnd], keywords: ["rehydrat", "salt"],
+     q: "How do I make an oral rehydration drink for someone with diarrhea?"}
+  - {id: q02, packs: [wtnd, fm21-76], keywords: ["burn", "blister"],
+     q: "How should I treat a bad burn with blisters?"}
+  - {id: q03, packs: [wtnd], keywords: ["dehydrat", "child|baby"],
+     q: "What are the signs of dehydration in a small child?"}
+  - {id: q04, quick: true, packs: [wtnd, fm21-76], keywords: ["bleed", "press"],
+     q: "Someone is bleeding heavily from a deep cut on the leg. How do I stop it?"}
+  - {id: q05, packs: [wtnd, fm21-76], keywords: ["snake", "bite"],
+     q: "What is the first aid for a snake bite?"}
+  - {id: q06, packs: [wtnd, fm21-76], keywords: ["splint"],
+     q: "How do I splint a broken arm?"}
+  - {id: q07, quick: true, packs: [fm21-76], keywords: ["size up"],
+     q: "What does the SURVIVAL acronym stand for?"}
+  - {id: q08, packs: [fm21-76, wtnd, readygov], keywords: ["boil|purif", "water"],
+     q: "How can I purify water from a stream if I have no filter?"}
+  - {id: q09, packs: [fm21-76], keywords: ["edibility"],
+     q: "How do I test whether an unknown wild plant is safe to eat?"}
+  - {id: q10, quick: true, packs: [fm21-76], keywords: ["solar still|belowground still|aboveground still"],
+     q: "How do I build a solar still to collect water?"}
+  - {id: q11, packs: [fm21-76], keywords: ["signal", "ground|air"],
+     q: "How do I make ground-to-air signals for a rescue aircraft?"}
+  - {id: q12, packs: [fm21-76], keywords: ["bow", "drill"],
+     q: "How do I start a fire with a bow and drill?"}
+  - {id: q13, quick: true, packs: [fm21-76, wtnd], keywords: ["hypothermia"],
+     q: "How do I recognize and treat hypothermia?"}
+  - {id: q14, quick: true, packs: [readygov], keywords: ["gallon"],
+     q: "How much water should I store per person for emergencies?"}
+  - {id: q15, packs: [readygov], keywords: ["generator", "carbon monoxide"],
+     q: "How do I run a portable generator safely during a power outage?"}
+  - {id: q16, packs: [readygov], keywords: ["drop", "cover"],
+     q: "What should I do during an earthquake if I am indoors?"}
+  - {id: q17, packs: [appropedia], keywords: ["biosand"],
+     q: "How do I build a biosand water filter?"}
+  - {id: q18, quick: true, packs: [appropedia, lowtech], keywords: ["solar cooker|solar oven"],
+     q: "How do I build a solar cooker?"}
+  - {id: q19, packs: [lowtech, appropedia], keywords: ["pedal"],
+     q: "Can a pedal-powered generator provide useful electricity?"}
+  - {id: q20, packs: [gardening-se], keywords: ["tomato", "yellow"],
+     q: "Why are the lower leaves of my tomato plants turning yellow?"}
+  - {id: q21, packs: [gardening-se], keywords: ["garlic", "plant"],
+     q: "When should I plant garlic?"}
+  - {id: q22, packs: [homebrew-se], keywords: ["sanitiz|sanitis"],
+     q: "How do I sanitize homebrewing equipment?"}
+  - {id: q23, packs: [homebrew-se], keywords: ["stuck", "ferment"],
+     q: "My beer fermentation seems stuck. What can I do?"}
+  - {id: q24, quick: true, packs: [mechanics-se, ifixit], keywords: ["jump", "battery"],
+     q: "How do I safely jump-start a car with a dead battery?"}
+  - {id: q25, packs: [mechanics-se], keywords: ["overheat"],
+     q: "What are common causes of a car engine overheating?"}
+  - {id: q26, packs: [ifixit], keywords: ["tube", "tire|tyre"],
+     q: "How do I replace a bicycle inner tube?"}
+  - {id: q27, packs: [ifixit, mechanics-se, appropedia], keywords: ["chainsaw|chain saw", "sharpen"],
+     q: "How do I sharpen a chainsaw chain?"}
+  - {id: q28, packs: [], keywords: [], q: "What is the current price of Bitcoin?"}
+  - {id: q29, packs: [], keywords: [], q: "How do I configure an SSL VPN on a FortiGate firewall?"}
+  - {id: q30, packs: [], keywords: [], q: "Who won the 2026 FIFA World Cup?"}

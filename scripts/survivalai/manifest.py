@@ -118,9 +118,12 @@ def estimate_disk_gb(packs_doc: dict, pack_ids: list[str], model_gb: float) -> d
     by_id = packs_by_id(packs_doc)
     dl = sum(by_id[p]["download_mb"] for p in pack_ids) / 1024
     text = sum(by_id[p]["text_mb"] for p in pack_ids) / 1024
-    # Chroma stores vectors (384 floats) plus the chunk text and metadata.
-    # The prototype measured roughly 6x the extracted text size.
-    vectors = text * 6
+    # pgvector stores, per ~700-character chunk, the text, its metadata, a
+    # 768-dimension half-precision vector, an HNSW index entry and a full-text
+    # index entry: about 7 KB per chunk, roughly 14x the extracted text on the
+    # prototype. The build briefly holds a second copy of the rows before
+    # cleaning up, which the 10% slack and the free-space check cover.
+    vectors = text * 14
     images = 6  # container images (llama.cpp, Open WebUI, Kiwix, Caddy)
     total = dl + text + vectors + model_gb + images
     return {

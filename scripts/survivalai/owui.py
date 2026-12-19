@@ -152,6 +152,39 @@ class Client:
     def delete_file(self, fid: str) -> None:
         self.req("DELETE", f"/api/v1/files/{fid}")
 
+    # ------------------------------------------------------------ retrieval settings
+    # Open WebUI reads its RAG_* environment variables only to seed settings it
+    # has not stored yet; after the first start the stored values win. Applying
+    # them through the API keeps an existing install in step with this repo.
+    def retrieval_config(self) -> dict:
+        return self.json("GET", "/api/v1/retrieval/config") or {}
+
+    def retrieval_config_update(self, **values) -> dict:
+        self.json("POST", "/api/v1/retrieval/config/update", json=values)
+        now = self.retrieval_config()
+        return {k: now.get(k) for k in values}
+
+    def embedding_config(self) -> dict:
+        return self.json("GET", "/api/v1/retrieval/embedding") or {}
+
+    def embedding_config_update(self, **values) -> dict:
+        """Change some embedding settings, keeping the rest as they are."""
+        cur = self.embedding_config()
+        body = {k: cur.get(k) for k in (
+            "RAG_EMBEDDING_ENGINE", "RAG_EMBEDDING_MODEL", "RAG_EMBEDDING_BATCH_SIZE",
+            "RAG_EMBEDDING_QUERY_PREFIX", "RAG_EMBEDDING_CONTENT_PREFIX", "ENABLE_ASYNC_EMBEDDING",
+            "RAG_EMBEDDING_CONCURRENT_REQUESTS", "openai_config", "ollama_config",
+            "azure_openai_config") if k in cur}
+        body.update(values)
+        self.json("POST", "/api/v1/retrieval/embedding/update", json=body, timeout=900)
+        now = self.embedding_config()
+        return {k: now.get(k) for k in values}
+
+    def query_collections(self, collection_ids: list[str], query: str) -> dict:
+        """Retrieval only (no model): what the assistant would be given for a question."""
+        return self.json("POST", "/api/v1/retrieval/query/collection",
+                         json={"collection_names": collection_ids, "query": query}, timeout=600)
+
     # ------------------------------------------------------------ models
     def models(self) -> list[dict]:
         d = self.json("GET", "/api/models")
@@ -167,15 +200,17 @@ class Client:
         else:
             self.json("POST", "/api/v1/models/create", json=body)
 
-    def set_default_model(self, mid: str) -> bool:
+    def set_default_model(self, mid: str, order: list[str] | None = None) -> bool:
         r = self.req("POST", "/api/v1/configs/models",
-                     json={"DEFAULT_MODELS": mid, "MODEL_ORDER_LIST": []})
+                     json={"DEFAULT_MODELS": mid, "MODEL_ORDER_LIST": order or []})
         return r.ok
 
     def chat(self, model: str, prompt: str, files: list | None = None,
-             timeout: float = 900) -> dict:
+             timeout: float = 900, max_tokens: int | None = None) -> dict:
         body = {"model": model, "stream": False,
                 "messages": [{"role": "user", "content": prompt}]}
+        if max_tokens:
+            body["max_tokens"] = max_tokens
         if files:
             body["files"] = files
         return self.json("POST", "/api/chat/completions", json=body, timeout=timeout)

@@ -65,3 +65,19 @@ def test_estimate_is_reasonable():
     est = manifest.estimate_disk_gb(PACKS, PACKS["presets"]["everything"]["packs"], 21)
     assert 25 < est["total_gb"] < 60
     assert est["downloads_gb"] > 8
+
+
+def test_every_pack_has_a_tier_and_core_exists():
+    tiers = {p["id"]: p.get("tier") for p in PACKS["packs"]}
+    assert set(tiers.values()) == {"core", "reference"}
+    assert all(tiers[p] == "core" for p in ("fm21-76", "wtnd", "readygov"))
+
+
+def test_embedding_and_reranker_specs():
+    emb, rr = MODELS["embedding"], MODELS["reranker"]
+    for spec in (emb, rr):
+        assert spec["sources"] and all(s["repo"] and s["quant"] for s in spec["sources"])
+    assert emb["dim"] == 768 and emb["pooling"] == "cls"
+    assert emb["query_prefix"].endswith(": ")
+    # F16 is tried before any quantized fallback
+    assert emb["sources"][0]["quant"] == ["f16"]

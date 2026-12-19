@@ -68,3 +68,27 @@ def test_pdf_pattern_picks_newest_complete_edition(tmp_path, paths, monkeypatch)
             f"b_{year - 1}_fm.pdf", f"b_{year - 1}_01.pdf", f"b_{year - 1}_02.pdf"]
     finally:
         s.close()
+
+
+def test_resolve_sources_falls_back_in_order(monkeypatch):
+    from survivalai import hf
+    tried = []
+
+    def fake_resolve(repo, quants, s=None):
+        tried.append(repo)
+        if repo == "first/missing":
+            raise LookupError("Hugging Face repo not found: first/missing")
+        if repo == "second/no-f16":
+            raise LookupError("no GGUF in second/no-f16 matches any of ['f16']")
+        return [hf.HFFile(repo, "x-q8_0.gguf", 1, None)]
+
+    monkeypatch.setattr(hf, "resolve", fake_resolve)
+    spec = {"id": "emb", "sources": [{"repo": "first/missing", "quant": ["f16"]},
+                                     {"repo": "second/no-f16", "quant": ["f16"]},
+                                     {"repo": "third/ok", "quant": ["q8_0"]}]}
+    repo, files = download.resolve_sources(spec, log=lambda m: None)
+    assert repo == "third/ok" and files[0].name == "x-q8_0.gguf"
+    assert tried == ["first/missing", "second/no-f16", "third/ok"]
+    monkeypatch.setattr(hf, "resolve", lambda *a, **k: (_ for _ in ()).throw(LookupError("nope")))
+    with pytest.raises(LookupError, match="no source has a GGUF for emb"):
+        download.resolve_sources(spec, log=lambda m: None)

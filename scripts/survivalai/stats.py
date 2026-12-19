@@ -93,6 +93,7 @@ class Collector:
         (paths.state / "hardware.json").write_text(json.dumps(self.hw))
         self._cpu_prev = self._cpu_times()
         self._db_cache: tuple[float, dict] = (0.0, {})
+        self._store_cache: tuple[float, str, dict] = (0.0, "unknown", {})
         self._lock = threading.Lock()
 
     @staticmethod
@@ -165,29 +166,62 @@ class Collector:
         return {"total_gb": round(u.total / 2**30, 1), "used_gb": round(u.used / 2**30, 1),
                 "free_gb": round(u.free / 2**30, 1)}
 
+    # The database card follows whatever vector store the running Open WebUI
+    # container is set to use (VECTOR_DB), and lists the knowledge collections
+    # that actually hold chunks there. Nothing is looked up by a fixed name, so
+    # renamed or added collections stay accurate. Store and collections are
+    # checked every 60 s; chunk counts every 30 s.
+    def vector_store(self) -> str:
+        out = _run(["docker", "inspect", "survivalai-open-webui", "--format",
+                    "{{json .Config.Env}}"], timeout=10)
+        try:
+            env = dict(e.split("=", 1) for e in json.loads(out) if "=" in e)
+        except ValueError:
+            return "unknown"
+        return (env.get("VECTOR_DB") or "chroma").strip().lower()
+
+    def knowledge_collections(self) -> dict[str, str]:
+        """id -> name, from Open WebUI's own database (read-only)."""
+        db = self.paths.openwebui / "webui.db"
+        if not db.exists():
+            return {}
+        try:
+            con = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=2)
+            rows = con.execute("SELECT id, name FROM knowledge").fetchall()
+            con.close()
+            return dict(rows)
+        except sqlite3.Error:
+            return {}
+
     def database(self) -> dict:
+        from . import pg
         now = time.time()
         cached_at, cached = self._db_cache
         if now - cached_at < 30:
             base = cached
         else:
-            vdir = self.paths.openwebui / "vector_db"
-            size = sum(f.stat().st_size for f in vdir.rglob("*") if f.is_file()) if vdir.exists() else 0
-            chunks = None
-            db = vdir / "chroma.sqlite3"
-            if db.exists():
+            if now - self._store_cache[0] > 60:
+                self._store_cache = (now, self.vector_store(), self.knowledge_collections())
+            _, store, names = self._store_cache
+            base = {"store": store, "collections": [], "chunks": None, "size_mb": None}
+            if store == "pgvector":
                 try:
-                    con = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=2)
-                    chunks = con.execute("SELECT COUNT(*) FROM embeddings").fetchone()[0]
-                    con.close()
-                except sqlite3.Error:
+                    counts, size = pg.counts(list(names))
+                    base["collections"] = [{"name": names[i], "chunks": n}
+                                           for i, n in counts.items() if n and i in names]
+                    base["collections"].sort(key=lambda c: c["name"])
+                    base["chunks"] = sum(c["chunks"] for c in base["collections"])
+                    base["size_mb"] = size
+                except pg.PGError:
                     pass
-            base = {"size_mb": round(size / 2**20, 1), "chunks": chunks}
             self._db_cache = (now, base)
         prog = read_status(self.paths.progress_file)
-        state = prog.get("state", "empty" if not base.get("chunks") else "ready")
-        if state == "complete":
-            state = "ready"
+        if base.get("store") not in ("pgvector", "unknown"):
+            state = "unsupported"
+        else:
+            state = prog.get("state", "empty" if not base.get("chunks") else "ready")
+            if state == "complete":
+                state = "ready"
         return {**base, "state": state, "documents": prog.get("files_done"),
                 "documents_total": prog.get("files_total"), "percent": prog.get("percent"),
                 "eta_sec": prog.get("eta_sec"), "current": prog.get("current"),

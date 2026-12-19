@@ -14,10 +14,17 @@
 #
 # Sizes are from the prototype build (December 2026) and only used for the
 # disk-space estimate. text_mb is what ends up in the database.
+#
+# tier         core: edited, authoritative references (manuals, government
+#              guidance). reference: everything else, including community Q&A.
+#              Each tier is its own knowledge collection, and every question
+#              gets the best passages from each, so a large reference pack
+#              cannot crowd the core manuals out of an answer.
 
 packs:
   - id: fm21-76
     name: US Army FM 21-76 Survival Manual
+    tier: core
     category: Survival
     license: Public domain (US government work)
     download_mb: 36
@@ -27,12 +34,10 @@ packs:
       files:
         - url: https://archive.org/download/MManuals/UsMarineCorps-Survival-Mcrp3-02f.pdf
           name: FM-21-76-Survival.pdf
-        - url: https://biotech.law.lsu.edu/blaw/DOD/fm3-05-70.pdf
-          name: FM-3-05-70-Survival-2002.pdf
-          optional: true
 
   - id: wtnd
     name: Where There Is No Doctor
+    tier: core
     category: Medical
     license: Hesperian Open Copyright (free, non-commercial; credit Hesperian)
     download_mb: 14
@@ -49,6 +54,7 @@ packs:
 
   - id: readygov
     name: Ready.gov
+    tier: core
     category: Preparedness
     license: Public domain (US government work)
     download_mb: 1970
@@ -61,6 +67,7 @@ packs:
 
   - id: appropedia
     name: Appropedia
+    tier: reference
     category: Appropriate technology
     license: CC BY-SA
     download_mb: 555
@@ -75,6 +82,7 @@ packs:
 
   - id: lowtech
     name: Low-Tech Magazine
+    tier: reference
     category: Appropriate technology
     license: CC BY-NC-SA (per site)
     download_mb: 668
@@ -87,6 +95,7 @@ packs:
 
   - id: gardening-se
     name: Gardening and Landscaping Q&A
+    tier: reference
     category: Food
     license: CC BY-SA (Stack Exchange)
     download_mb: 889
@@ -99,6 +108,7 @@ packs:
 
   - id: homebrew-se
     name: Homebrewing Q&A
+    tier: reference
     category: Food
     license: CC BY-SA (Stack Exchange)
     download_mb: 35
@@ -111,6 +121,7 @@ packs:
 
   - id: mechanics-se
     name: Motor Vehicle Mechanics Q&A
+    tier: reference
     category: Repair
     license: CC BY-SA (Stack Exchange)
     download_mb: 325
@@ -123,6 +134,7 @@ packs:
 
   - id: ifixit
     name: iFixit repair guides
+    tier: reference
     category: Repair
     license: CC BY-NC-SA
     download_mb: 4000

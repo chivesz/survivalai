@@ -70,12 +70,12 @@ def cmd_download(a):
 
 
 def cmd_model_files(a):
-    """flavor -> first GGUF path, plus the embedding model, from the resolved plan."""
+    """flavor -> first GGUF path, plus the embedding and reranker models, from the resolved plan."""
     from . import download
     cfg, paths = _cfg_paths()
     out = {}
     for j in download.load_plan(paths):
-        key = j.pack.split(":", 1)[1] if j.kind == "model" else ("embedding" if j.kind == "embedding" else None)
+        key = j.pack.split(":", 1)[1] if j.kind == "model" else (j.kind if j.kind in ("embedding", "reranker") else None)
         if key and key not in out:
             out[key] = j.dest  # shards are listed in order; the first one wins
     print(json.dumps(out))
@@ -85,15 +85,17 @@ def cmd_render(a):
     from . import render
     cfg, paths = _cfg_paths()
     files = json.loads(a.model_files) if a.model_files else None
-    if files and "embedding" in files and not cfg.get("EMBED_MODEL_PATH"):
-        cfg["EMBED_MODEL_PATH"] = files["embedding"]
     if files:
-        files = {k: v for k, v in files.items() if k != "embedding"}
+        for kind, key in (("embedding", "EMBED_MODEL_PATH"), ("reranker", "RERANK_MODEL_PATH")):
+            if kind in files and not cfg.get(key):
+                cfg[key] = files[kind]
+        files = {k: v for k, v in files.items() if k not in ("embedding", "reranker")}
     for p in render.write_all(cfg, paths, files):
         print(p, file=sys.stderr)
 
 
 def cmd_extract(a):
+    """Turn every installed pack (ZIM or PDF) into context-prefixed chunk files."""
     from . import extract
     from .render import urls
     cfg, paths = _cfg_paths()
@@ -101,14 +103,19 @@ def cmd_extract(a):
     wiki = urls(cfg)["wiki"]
     plan = json.loads(paths.resolved_file.read_text())
     zims = {j["pack"]: Path(j["dest"]) for j in plan if j["kind"] == "zim"}
+    log = lambda m: print(m, file=sys.stderr)  # noqa: E731
     for pid in [p for p in cfg.get("PACKS", "").split(",") if p]:
-        if pid not in zims:
-            continue
-        src = packs[pid]["source"]
-        print(f"Extracting {packs[pid]['name']}", file=sys.stderr)
-        extract.bundle(zims[pid], paths.text / pid, packs[pid]["name"], wiki,
-                       src.get("exclude_path_regex"),
-                       log=lambda m: print(m, file=sys.stderr))
+        pack = packs[pid]
+        out = paths.text / pid
+        if pid in zims:
+            print(f"Chunking {pack['name']}", file=sys.stderr)
+            extract.chunk_zim(zims[pid], out, pid, pack["name"], wiki,
+                              pack["source"].get("exclude_path_regex"), log=log)
+        else:
+            pdfs = sorted((paths.pdf / pid).glob("*.pdf"))
+            if pdfs:
+                print(f"Chunking {pack['name']} ({len(pdfs)} PDF files)", file=sys.stderr)
+                extract.chunk_pdfs(pdfs, out, pid, pack["name"], log=log)
 
 
 def cmd_build_db(a):
@@ -132,20 +139,35 @@ def cmd_selftest(a):
     sys.exit(0 if assistant.selftest(cfg) else 4)
 
 
+def cmd_eval(a):
+    from . import evaluate
+    cfg, paths = _cfg_paths()
+    res = evaluate.run(cfg, paths, mode="full" if a.full else "retrieval",
+                       model=a.model, tag=a.tag, quick=a.quick)
+    sys.exit(0 if res.get("ok", True) else 5)
+
+
 def cmd_reset_db(a):
-    """Delete the knowledge base and the upload log so the next build starts fresh."""
+    """Delete the knowledge collections and the upload log so the next build starts fresh."""
     import shutil
+    from . import pg
     from .owui import Client
-    from .upload import KNOWLEDGE_NAME
+    from .upload import collection_names
     cfg, paths = _cfg_paths()
     c = Client(cfg.get("OWUI_INTERNAL_URL", "http://127.0.0.1:3000"),
                cfg.get("OWUI_ADMIN_EMAIL", ""), cfg.get("OWUI_ADMIN_PASSWORD", ""),
                log=lambda m: print(m, file=sys.stderr))
     c.wait_ready()
+    names = set(collection_names(cfg).values())
     for k in c.knowledge_list():
-        if k.get("name") == KNOWLEDGE_NAME:
+        if k.get("name") in names:
             c.req("DELETE", f"/api/v1/knowledge/{k['id']}/delete")
-            print(f"deleted knowledge base {k['id']}", file=sys.stderr)
+            print(f"deleted knowledge collection {k['name']} ({k['id']})", file=sys.stderr)
+    # Leftover rows from interrupted builds (per-file copies) go too.
+    try:
+        pg.psql("DELETE FROM document_chunk WHERE collection_name LIKE 'file-%'")
+    except pg.PGError as ex:
+        print(f"  could not clean per-file rows: {ex}", file=sys.stderr)
     for f in (paths.upload_log, paths.progress_file, paths.state / "upload_mode"):
         f.unlink(missing_ok=True)
     if a.text:
@@ -213,7 +235,7 @@ def main(argv=None):
 
     sub.add_parser("resolve").set_defaults(f=cmd_resolve)
     s = sub.add_parser("download"); s.set_defaults(f=cmd_download)
-    s.add_argument("--only", help="comma list of kinds: model,embedding,pdf,zim")
+    s.add_argument("--only", help="comma list of kinds: model,embedding,reranker,pdf,zim")
     sub.add_parser("model-files").set_defaults(f=cmd_model_files)
     s = sub.add_parser("render"); s.set_defaults(f=cmd_render)
     s.add_argument("--model-files", help="JSON from model-files")
@@ -221,6 +243,12 @@ def main(argv=None):
     sub.add_parser("build-db").set_defaults(f=cmd_build_db)
     sub.add_parser("assistant").set_defaults(f=cmd_assistant)
     sub.add_parser("selftest").set_defaults(f=cmd_selftest)
+    s = sub.add_parser("eval", help="score retrieval (and optionally answers) on the test questions")
+    s.set_defaults(f=cmd_eval)
+    s.add_argument("--full", action="store_true", help="ask the model too (slow: about a minute per question)")
+    s.add_argument("--quick", action="store_true", help="a short subset, as used by the self-test")
+    s.add_argument("--model", default="survival-assistant")
+    s.add_argument("--tag", default="", help="name for the results file")
     sub.add_parser("progress").set_defaults(f=cmd_progress)
     s = sub.add_parser("reset-db"); s.set_defaults(f=cmd_reset_db)
     s.add_argument("--text", action="store_true", help="also delete extracted text")

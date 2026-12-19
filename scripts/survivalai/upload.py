@@ -1,8 +1,16 @@
-"""Build the knowledge base: upload the library to Open WebUI, resumably.
+"""Build the knowledge base: upload the chunked library to Open WebUI, resumably.
 
-Progress is measured in bytes of text, not files, so a 4 MB iFixit bundle
-counts more than a 20 KB Ready.gov one. Time remaining uses the rate over the
-last 30 minutes. The same numbers go to the terminal and to the dashboard.
+Packs go into one of two knowledge collections by their tier in packs.yaml:
+core (edited manuals and government guidance) and reference (everything
+else). The assistant searches both and keeps the best passages from each, so
+a large reference pack cannot crowd the core manuals out of an answer.
+
+Progress is measured in bytes of text, not files, so a big iFixit file counts
+more than a small Ready.gov one. Time remaining uses the rate over the last 30
+minutes. The same numbers go to the terminal and to the dashboard.
+
+The vector indexes are dropped before loading and built once at the end
+(see pg.py), which is far faster than updating them row by row.
 """
 from __future__ import annotations
 
@@ -12,26 +20,37 @@ import time
 from pathlib import Path
 
 from . import manifest
+from . import pg as pgmod
 from .config import Paths
 from .owui import Client, OWUIError
 from .progress import RateWindow, human_bytes, render_bar, write_status
 
-KNOWLEDGE_NAME = "Survival Library"
-KNOWLEDGE_DESC = ("Offline survival, medical, repair and farming references "
-                  "installed by SurvivalAI.")
+TIERS = ("core", "reference")
+DEFAULT_NAMES = {"core": "Survival Core", "reference": "Survival Reference"}
+DESCRIPTIONS = {
+    "core": "Core references installed by SurvivalAI: survival and medical manuals "
+            "and government preparedness guidance.",
+    "reference": "Reference material installed by SurvivalAI: appropriate technology, "
+                 "repair guides and community Q&A.",
+}
+
+
+def collection_names(cfg: dict) -> dict[str, str]:
+    """tier -> knowledge collection name (overridable in config.env)."""
+    return {t: cfg.get(f"KNOWLEDGE_{t.upper()}", DEFAULT_NAMES[t]) for t in TIERS}
+
+
+def pack_tier(pack: dict) -> str:
+    t = pack.get("tier", "reference")
+    return t if t in TIERS else "reference"
 
 
 def collect(paths: Paths, pack_ids: list[str]) -> list[tuple[str, Path, int]]:
-    """(pack id, file, weight in bytes of text) in upload order."""
+    """(pack id, chunk file, weight in bytes) in upload order: core packs first."""
     packs = manifest.packs_by_id(manifest.load_packs())
+    ordered = sorted(pack_ids, key=lambda p: TIERS.index(pack_tier(packs.get(p, {}))))
     items = []
-    for pid in pack_ids:
-        pdfs = sorted((paths.pdf / pid).glob("*.pdf"))
-        if pdfs:
-            # PDF size says little about its text; spread the pack's measured
-            # text size over its files instead.
-            w = max(1, int(packs[pid]["text_mb"] * 1024 * 1024 / len(pdfs)))
-            items += [(pid, p, w) for p in pdfs]
+    for pid in ordered:
         for t in sorted((paths.text / pid).glob("*.md")):
             items.append((pid, t, t.stat().st_size))
     return items
@@ -59,8 +78,15 @@ def _duplicate(resp) -> bool:
     return resp.status_code == 400 and "duplicate" in resp.text.lower()
 
 
-def build(cfg: dict, paths: Paths, client: Client | None = None, out=sys.stderr) -> dict:
+def build(cfg: dict, paths: Paths, client: Client | None = None, out=sys.stderr,
+          pg_run=None) -> dict:
+    """Upload every chunk file not yet loaded, then rebuild the indexes.
+
+    pg_run is the psql runner (tests pass a fake); None means the real one.
+    """
+    pg_run = pg_run or pgmod.psql
     pack_ids = [p for p in cfg.get("PACKS", "").split(",") if p]
+    packs = manifest.packs_by_id(manifest.load_packs())
     items = collect(paths, pack_ids)
     done = _load_done(paths.upload_log)
     total = sum(w for _, _, w in items)
@@ -71,7 +97,15 @@ def build(cfg: dict, paths: Paths, client: Client | None = None, out=sys.stderr)
                          cfg.get("OWUI_ADMIN_EMAIL", ""), cfg.get("OWUI_ADMIN_PASSWORD", ""),
                          log=lambda m: print(m, file=out))
     c.wait_ready()
-    kid = c.knowledge_ensure(KNOWLEDGE_NAME, KNOWLEDGE_DESC)
+    names = collection_names(cfg)
+    tiers_used = {pack_tier(packs[pid]) for pid, _, _ in items if pid in packs}
+    kids = {t: c.knowledge_ensure(names[t], DESCRIPTIONS[t]) for t in TIERS if t in tiers_used}
+    pending = [it for it in items if str(it[1]) not in done]
+    if pending:
+        try:
+            pgmod.drop_indexes(run=pg_run)
+        except pgmod.PGError as ex:
+            print(f"  could not drop indexes before loading ({ex}); continuing", file=out)
 
     # Open WebUI normally embeds a file once on upload and again when it is
     # added to a collection. Uploading with process=false skips the first pass;
@@ -91,7 +125,7 @@ def build(cfg: dict, paths: Paths, client: Client | None = None, out=sys.stderr)
                      total_bytes=total, files_done=files_done, files_total=len(items),
                      percent=round(100 * done_bytes / total, 2) if total else 100.0,
                      eta_sec=eta, rate_bps=window.rate(), current=current,
-                     started=started, knowledge_id=kid, **extra)
+                     started=started, collections={names[t]: k for t, k in kids.items()}, **extra)
         return eta
 
     status("loading")
@@ -100,6 +134,7 @@ def build(cfg: dict, paths: Paths, client: Client | None = None, out=sys.stderr)
             if str(path) in done:
                 continue
             current = f"{pid}/{path.name}"
+            kid = kids[pack_tier(packs[pid])]
             fid = None
             try:
                 if mode in ("auto", "skip-process"):
@@ -154,5 +189,15 @@ def build(cfg: dict, paths: Paths, client: Client | None = None, out=sys.stderr)
 
     failed = len(items) - files_done
     current = ""
+    if pending:
+        status("indexing", failed=failed)
+        print("Building the search indexes", file=out)
+        try:
+            pgmod.finalize(log=lambda m: print(m, file=out), run=pg_run)
+        except pgmod.PGError as ex:
+            # Searches still work without the indexes, only slower; Open WebUI
+            # also recreates them on its next start.
+            print(f"  index build failed: {ex}", file=out)
     status("complete" if failed == 0 else "incomplete", failed=failed)
-    return {"files": len(items), "done": files_done, "failed": failed, "knowledge_id": kid}
+    return {"files": len(items), "done": files_done, "failed": failed,
+            "collections": {names[t]: k for t, k in kids.items()}}

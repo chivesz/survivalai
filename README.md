@@ -15,11 +15,11 @@ curl -fsSL https://raw.githubusercontent.com/chivesz/survivalai/main/install.sh 
 | Address | What it is |
 |---|---|
 | `https://survivalai.local` | Dashboard: links, GPU/CPU/memory/disk stats, database progress |
-| `https://survivalai-chat.local` | Survival Assistant (Open WebUI). Answers from the library and cites its sources |
+| `https://survivalai-chat.local` | Survival Assistant and Survival Medic (Open WebUI). Answer from the library and cite their sources |
 | `https://survivalai-wiki.local` | The full library with images (Kiwix) |
 | `https://survivalai-llm.local` | Plain chat with the model (llama.cpp) |
 
-Every answer from the Survival Assistant links to the full page in Kiwix, because diagrams and photos are lost in the text the model reads.
+Every answer links to the full page in Kiwix, because diagrams and photos are lost in the text the model reads. Survival Medic searches only the core manuals (FM 21-76, Where There Is No Doctor, Ready.gov), for medical, first aid, water and emergency questions.
 
 ## Requirements
 
@@ -63,19 +63,21 @@ Run `/opt/survivalai/installer/survivalai-install --help` for all options, or ad
 
 ## Library
 
-| Pack | Source | Download | In presets |
-|---|---|---|---|
-| US Army FM 21-76 Survival Manual | Public domain | 36 MB | Essentials |
-| Where There Is No Doctor | Hesperian (free, non-commercial) | 14 MB | Essentials |
-| Ready.gov | Kiwix ZIM | 2.0 GB | Essentials |
-| Appropedia | Kiwix ZIM | 555 MB | Essentials |
-| Low-Tech Magazine | Kiwix ZIM | 668 MB | Standard |
-| Gardening and Landscaping Q&A | Kiwix ZIM | 889 MB | Standard |
-| Homebrewing Q&A | Kiwix ZIM | 35 MB | Standard |
-| Motor Vehicle Mechanics Q&A | Kiwix ZIM | 325 MB | Standard |
-| iFixit repair guides | Kiwix ZIM | 4.0 GB | Everything |
+| Pack | Source | Download | Tier | In presets |
+|---|---|---|---|---|
+| US Army FM 21-76 Survival Manual | Public domain | 36 MB | Core | Essentials |
+| Where There Is No Doctor | Hesperian (free, non-commercial) | 14 MB | Core | Essentials |
+| Ready.gov | Kiwix ZIM | 2.0 GB | Core | Essentials |
+| Appropedia | Kiwix ZIM | 555 MB | Reference | Essentials |
+| Low-Tech Magazine | Kiwix ZIM | 668 MB | Reference | Standard |
+| Gardening and Landscaping Q&A | Kiwix ZIM | 889 MB | Reference | Standard |
+| Homebrewing Q&A | Kiwix ZIM | 35 MB | Reference | Standard |
+| Motor Vehicle Mechanics Q&A | Kiwix ZIM | 325 MB | Reference | Standard |
+| iFixit repair guides | Kiwix ZIM | 4.0 GB | Reference | Everything |
 
-Everything is downloaded from the original publisher at install time. This project never rehosts content. ZIM archives are looked up in the Kiwix catalog so you always get the newest version. To add a source, edit [manifest/packs.yaml](manifest/packs.yaml).
+Everything is downloaded from the original publisher at install time. This project never rehosts content. ZIM archives are looked up in the Kiwix catalog so you always get the newest version. To add a source, edit [manifest/packs.yaml](manifest/packs.yaml) and give it a tier.
+
+Core and reference are separate collections, and every question gets the best passages from each, so the large reference packs never crowd the manuals out of an answer. Each passage reaches the model with its source and section, for example `Where There Is No Doctor > Ch. 10 > Bleeding (p. 4)`. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#retrieval).
 
 ## How the install works
 
@@ -83,10 +85,10 @@ Everything is downloaded from the original publisher at install time. This proje
 2. Asks the questions above.
 3. Installs Docker, Avahi (for `.local` names) and the NVIDIA container toolkit if needed.
 4. Downloads the model from Hugging Face and the library from its publishers, resumable and checksum-verified.
-5. Starts Kiwix, Caddy, Open WebUI and the dashboard. The chat model stays off so the GPU is free.
-6. Builds the database on the GPU: extracts article text from the ZIMs and loads it into Open WebUI, with a progress bar in the terminal and on the dashboard.
-7. Moves embedding to the CPU, starts the chat model on the GPU and creates the Survival Assistant.
-8. Asks a test question and checks the answer cites the library.
+5. Starts Kiwix, Caddy, the database (Postgres with pgvector), the reranker, Open WebUI and the dashboard. The chat model stays off so the GPU is free.
+6. Builds the database on the GPU: cuts the ZIMs and PDFs into chunks that each name their source and section, loads them into Open WebUI with a progress bar in the terminal and on the dashboard, then builds the search indexes.
+7. Moves embedding to the CPU, starts the chat model on the GPU, applies the search settings and creates Survival Assistant and Survival Medic.
+8. Asks a test question, checks the answer cites the library, and scores retrieval on a few test questions.
 
 Re-running the installer continues where it stopped. Logs are in `/var/log/survivalai/`.
 
@@ -97,6 +99,7 @@ survivalai status         # services, mode, model, database progress
 survivalai urls           # addresses
 sudo survivalai update    # code and container images (--library for newer content)
 sudo survivalai rebuild-db
+survivalai eval           # how well search finds the right passages (--full scores answers too)
 survivalai logs open-webui
 sudo survivalai uninstall # optionally keeps the downloads
 ```

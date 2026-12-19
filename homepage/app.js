@@ -81,7 +81,8 @@ async function refresh() {
   $("disk-free").textContent = `${d.free_gb} GB`;
 
   const db = s.database || {};
-  const labels = { ready: "Ready", loading: "Loading", empty: "Empty", incomplete: "Ready (some files failed)" };
+  const labels = { ready: "Ready", loading: "Loading", indexing: "Building search indexes", empty: "Empty",
+    incomplete: "Ready (some files failed)", unsupported: "Unsupported vector store" };
   const st = $("db-state");
   st.textContent = (labels[db.state] || db.state || "-") + (db.stale ? " (stalled?)" : "");
   st.className = "state-" + db.state;
@@ -96,7 +97,11 @@ async function refresh() {
   $("db-docs").textContent = db.documents == null ? "-"
     : loading ? `${fmtNum(db.documents)} of ${fmtNum(db.documents_total)}` : fmtNum(db.documents);
   $("db-chunks").textContent = fmtNum(db.chunks);
+  const cols = db.collections || [];
+  $("db-collections").replaceChildren(...(cols.length > 1 ? cols.map((c) =>
+    el("div", { class: "row dim" }, el("span", {}, "\u2003" + c.name), el("span", {}, fmtNum(c.chunks)))) : []));
   $("db-size").textContent = db.size_mb == null ? "-" : gb(db.size_mb);
+  $("db-store").textContent = db.store || "-";
 
   const mo = s.model || {};
   $("foot-model").textContent = mo.state === "stopped"

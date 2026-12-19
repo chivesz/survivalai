@@ -7,7 +7,8 @@
 #
 # Every backend port is bound to 127.0.0.1. Docker's own port publishing
 # bypasses the host firewall, so nothing but Caddy is reachable from the LAN.
-# Caddy uses host networking and is the single entry point.
+# Caddy uses host networking and is the single entry point. Postgres publishes
+# no port at all: only Open WebUI talks to it, over the compose network.
 
 x-llama-common: &llama-common
   restart: unless-stopped
@@ -43,7 +44,8 @@ services:
     container_name: survivalai-embed-gpu
     command: >
       -m ${EMBED_MODEL_FILE} --alias ${EMBED_MODEL_NAME}
-      --embedding -ngl 99 -c ${EMBED_CTX} -b 8192 -ub ${EMBED_CTX} --parallel 8
+      --embedding --pooling ${EMBED_POOLING}
+      -ngl 99 -c ${EMBED_CTX} -b 8192 -ub ${EMBED_CTX} --parallel 8
       --host 0.0.0.0 --port 8081
     networks:
       default:
@@ -59,7 +61,8 @@ services:
     container_name: survivalai-embed
     command: >
       -m ${EMBED_MODEL_FILE} --alias ${EMBED_MODEL_NAME}
-      --embedding -ngl 0 -c ${EMBED_CTX} -b 8192 -ub ${EMBED_CTX} --parallel 4
+      --embedding --pooling ${EMBED_POOLING}
+      -ngl 0 -c ${EMBED_CTX} -b 8192 -ub ${EMBED_CTX} --parallel 4
       --host 0.0.0.0 --port 8081
     networks:
       default:
@@ -67,10 +70,57 @@ services:
     ports:
       - "127.0.0.1:${PORT_EMBED}:8081"
 
+  # Reranker on the CPU. Scores the retrieved passages against the question so
+  # only the best reach the model. Small and fast; always running.
+  reranker:
+    <<: *llama-common
+    image: ${LLAMA_CPU_IMAGE}
+    container_name: survivalai-reranker
+    command: >
+      -m ${RERANK_MODEL_FILE} --alias ${RERANK_MODEL_NAME}
+      --reranking -ngl 0 -c ${RERANK_CTX} -b ${RERANK_CTX} -ub ${RERANK_CTX} --parallel 2
+      --host 0.0.0.0 --port 8082
+    ports:
+      - "127.0.0.1:${PORT_RERANK}:8082"
+
+  # Vector database. pgvector gives Open WebUI native hybrid search (an HNSW
+  # vector index plus a full-text index inside Postgres), which stays fast with
+  # a library of a million-plus chunks.
+  postgres:
+    image: ${PG_IMAGE}
+    container_name: survivalai-postgres
+    restart: unless-stopped
+    # Parallel index builds use shared memory; Docker's default is 64 MB.
+    shm_size: 4g
+    environment:
+      POSTGRES_USER: survivalai
+      POSTGRES_DB: vectors
+      POSTGRES_PASSWORD: ${PG_PASSWORD}
+    command: >
+      postgres
+      -c shared_buffers=${PG_SHARED_BUFFERS}
+      -c max_wal_size=8GB
+      -c checkpoint_timeout=15min
+      -c max_worker_processes=12
+      -c max_parallel_maintenance_workers=6
+    volumes:
+      - ${DATA_DIR}/postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U survivalai -d vectors"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    logging:
+      driver: json-file
+      options: {max-size: "20m", max-file: "3"}
+
   open-webui:
     image: ${OWUI_IMAGE}
     container_name: survivalai-open-webui
     restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
     volumes:
       - ${DATA_DIR}/open-webui:/app/backend/data
     environment:
@@ -83,16 +133,35 @@ services:
       OPENAI_API_BASE_URL: http://llama:8080/v1
       OPENAI_API_KEY: ${LLAMA_API_KEY}
       DEFAULT_MODELS: ${DEFAULT_MODEL}
+      # Vectors live in Postgres (pgvector): half-precision vectors, HNSW index.
+      VECTOR_DB: pgvector
+      PGVECTOR_DB_URL: postgresql://survivalai:${PG_PASSWORD}@postgres:5432/vectors
+      PGVECTOR_INDEX_METHOD: hnsw
+      PGVECTOR_USE_HALFVEC: "true"
+      PGVECTOR_INITIALIZE_MAX_VECTOR_LENGTH: ${EMBED_DIM}
       # Embeddings come from our own llama.cpp server (GPU during the build,
       # CPU afterwards; both answer at the same address).
       RAG_EMBEDDING_ENGINE: openai
       RAG_OPENAI_API_BASE_URL: http://embedder:8081/v1
       RAG_OPENAI_API_KEY: none
       RAG_EMBEDDING_MODEL: ${EMBED_MODEL_NAME}
+      RAG_EMBEDDING_QUERY_PREFIX: ${EMBED_QUERY_PREFIX}
       RAG_EMBEDDING_BATCH_SIZE: ${RAG_EMBEDDING_BATCH_SIZE}
+      # Chunks arrive pre-cut, each with its own heading line (see extract.py).
+      ENABLE_MARKDOWN_HEADER_TEXT_SPLITTER: "True"
       CHUNK_SIZE: ${CHUNK_SIZE}
       CHUNK_OVERLAP: ${CHUNK_OVERLAP}
+      # Hybrid search (meaning plus keywords), then the reranker keeps the best.
+      # These seed a fresh install; the installer also applies them through the
+      # API, because Open WebUI prefers its stored settings after the first start.
+      ENABLE_RAG_HYBRID_SEARCH: "True"
+      RAG_HYBRID_BM25_WEIGHT: ${RAG_HYBRID_BM25_WEIGHT}
       RAG_TOP_K: ${RAG_TOP_K}
+      RAG_TOP_K_RERANKER: ${RAG_TOP_K_RERANKER}
+      RAG_RERANKING_ENGINE: external
+      RAG_RERANKING_MODEL: ${RERANK_MODEL_NAME}
+      RAG_EXTERNAL_RERANKER_URL: http://reranker:8082/v1/rerank
+      RAG_EXTERNAL_RERANKER_API_KEY: none
       ENABLE_WEB_SEARCH: "False"
       ENABLE_VERSION_UPDATE_CHECK: "False"
       OFFLINE_MODE: "True"

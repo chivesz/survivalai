@@ -108,9 +108,32 @@ models:
 # Embedding model. Served by its own llama.cpp instance so it runs on NVIDIA,
 # AMD or CPU the same way; Open WebUI talks to it as an OpenAI-compatible
 # embedding engine.
+#
+#   sources       tried in order; the first repo with a matching GGUF wins.
+#                 F16 is preferred (closest to the original weights); Q8_0 is the
+#                 fallback and loses very little for a model this size.
+#   dim           vector size, used to size the pgvector column
+#   pooling       llama.cpp --pooling; arctic-embed uses the first (CLS) token
+#   query_prefix  prepended to questions (not to documents) when searching
 embedding:
-  id: bge-small-en-v1.5
-  repo: ggml-org/bge-small-en-v1.5-Q8_0-GGUF
-  quant: [q8_0]
+  id: snowflake-arctic-embed-m-v1.5
+  sources:
+    - {repo: Snowflake/snowflake-arctic-embed-m-v1.5, quant: [f16]}
+    - {repo: yixuan-chia/snowflake-arctic-embed-m-v1.5-Q8_0-GGUF, quant: [q8_0]}
+    - {repo: sheldonrobinson/snowflake-arctic-embed-m-v1.5-Q8_0-GGUF, quant: [q8_0]}
+  dim: 768
   ctx: 512
-  license: MIT
+  pooling: cls
+  query_prefix: "Represent this sentence for searching relevant passages: "
+  license: Apache-2.0
+
+# Reranker. Scores each retrieved passage against the question and keeps the
+# best ones. Small enough to run on the CPU next to the chat model; Open WebUI
+# calls it as an "external" reranker through llama.cpp's /v1/rerank.
+reranker:
+  id: jina-reranker-v1-turbo-en
+  sources:
+    - {repo: ggml-org/jina-reranker-v1-turbo-en-GGUF, quant: [f16, fp16, q8_0]}
+    - {repo: gpustack/jina-reranker-v1-turbo-en-GGUF, quant: [fp16, q8_0]}
+  ctx: 2048
+  license: Apache-2.0

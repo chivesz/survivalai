@@ -18,7 +18,8 @@ GPU_OVERRIDES = {
     "amd-vulkan": "compose/amd-vulkan.yml",
     "cpu": None,
 }
-PORTS = {"llama": 8080, "embed": 8081, "webui": 3000, "kiwix": 8090, "home": 8095}
+PORTS = {"llama": 8080, "embed": 8081, "rerank": 8082, "webui": 3000, "kiwix": 8090, "home": 8095}
+PG_IMAGE = "pgvector/pgvector:pg17"
 
 
 def names(cfg: dict) -> dict[str, str]:
@@ -103,10 +104,29 @@ def _gid(group: str) -> str:
         return {"video": "44", "render": "109"}[group]
 
 
-def _container_model_path(host_path: str | None, paths: Paths) -> str:
+def _container_model_path(host_path: str | None, paths: Paths, kind: str = "embedding") -> str:
     if not host_path:
-        return "/models/embedding/model.gguf"
+        return f"/models/{kind}/model.gguf"
     return "/models/" + Path(host_path).relative_to(paths.models).as_posix()
+
+
+def _env_line(key: str, value: str) -> str:
+    # Docker Compose trims unquoted values; quote any with edge spaces (the
+    # embedding query prefix ends in a space that matters).
+    if value != value.strip() or any(ch in value for ch in '#\\"'):
+        value = '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
+    return f"{key}={value}\n"
+
+
+def shared_buffers_mb(ram_gb: float | None = None) -> int:
+    """Postgres cache: an eighth of RAM, 256 MB to 2 GB (the chat model needs the rest)."""
+    if ram_gb is None:
+        try:
+            import os
+            ram_gb = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2**30
+        except (ValueError, OSError):
+            ram_gb = 16
+    return int(max(256, min(2048, ram_gb * 1024 / 8)))
 
 
 def compose_env(cfg: dict, paths: Paths) -> str:
@@ -116,7 +136,8 @@ def compose_env(cfg: dict, paths: Paths) -> str:
         files.append(GPU_OVERRIDES[bk])
     compose_file = ":".join(str(REPO_DIR / f) for f in files)
     u = urls(cfg)
-    emb = manifest.load_models()["embedding"]
+    models = manifest.load_models()
+    emb, rr = models["embedding"], models["reranker"]
     env = {
         "COMPOSE_PROJECT_NAME": "survivalai",
         "COMPOSE_FILE": compose_file,
@@ -128,25 +149,38 @@ def compose_env(cfg: dict, paths: Paths) -> str:
         "OWUI_IMAGE": cfg.get("OWUI_IMAGE", "ghcr.io/open-webui/open-webui:main"),
         "KIWIX_IMAGE": cfg.get("KIWIX_IMAGE", "ghcr.io/kiwix/kiwix-serve:latest"),
         "CADDY_IMAGE": cfg.get("CADDY_IMAGE", "caddy:2"),
+        "PG_IMAGE": cfg.get("PG_IMAGE", PG_IMAGE),
+        "PG_PASSWORD": cfg.get("PG_PASSWORD", ""),
+        "PG_SHARED_BUFFERS": f"{shared_buffers_mb()}MB",
         "EMBED_MODEL_FILE": _container_model_path(cfg.get("EMBED_MODEL_PATH"), paths),
         "EMBED_MODEL_NAME": emb["id"],
         "EMBED_CTX": str(emb.get("ctx", 512)),
+        "EMBED_DIM": str(emb.get("dim", 768)),
+        "EMBED_POOLING": emb.get("pooling", "cls"),
+        "EMBED_QUERY_PREFIX": emb.get("query_prefix", ""),
+        "RERANK_MODEL_FILE": _container_model_path(cfg.get("RERANK_MODEL_PATH"), paths, "reranker"),
+        "RERANK_MODEL_NAME": rr["id"],
+        "RERANK_CTX": str(rr.get("ctx", 2048)),
         "WEBUI_URL": u["chat"],
         "WEBUI_AUTH": "True" if cfg.get("OWUI_AUTH") == "yes" else "False",
         "WEBUI_SECRET_KEY": cfg.get("OWUI_SECRET_KEY", ""),
         "WEBUI_NAME": cfg.get("TITLE", "SurvivalAI"),
         "DEFAULT_MODEL": "survival-assistant",
         "LLAMA_API_KEY": cfg.get("LLAMA_API_KEY", "none"),
-        "CHUNK_SIZE": cfg.get("CHUNK_SIZE", "1000"),
-        "CHUNK_OVERLAP": cfg.get("CHUNK_OVERLAP", "150"),
-        "RAG_TOP_K": cfg.get("RAG_TOP_K", "6"),
+        # Chunks arrive pre-cut under 1000 characters (extract.py), so Open
+        # WebUI's splitter never cuts them and overlap is not needed.
+        "CHUNK_SIZE": "1000",
+        "CHUNK_OVERLAP": "0",
+        "RAG_TOP_K": cfg.get("RAG_TOP_K", "25"),
+        "RAG_TOP_K_RERANKER": cfg.get("RAG_TOP_K_RERANKER", "6"),
+        "RAG_HYBRID_BM25_WEIGHT": cfg.get("RAG_HYBRID_BM25_WEIGHT", "0.5"),
         "RAG_EMBEDDING_BATCH_SIZE": cfg.get("RAG_EMBEDDING_BATCH_SIZE", "64"),
     }
     env["VIDEO_GID"] = _gid("video")
     env["RENDER_GID"] = _gid("render")
     for svc, port in PORTS.items():
         env[f"PORT_{svc.upper()}"] = str(port)
-    return "".join(f"{k}={v}\n" for k, v in env.items())
+    return "".join(_env_line(k, v) for k, v in env.items())
 
 
 def caddyfile(cfg: dict) -> str:

@@ -18,10 +18,18 @@ Model repos and ZIM names change. The error names the source. Edit `manifest/mod
 
 ## Answers don't cite the library
 
-1. In the chat, pick Survival Assistant (not the plain model).
-2. Workspace, Models, Survival Assistant: the Survival Library must be attached and Function Calling set to Default, not Native.
+1. In the chat, pick Survival Assistant or Survival Medic (not the plain model).
+2. Workspace, Models, Survival Assistant: Survival Core and Survival Reference must be attached and Function Calling set to Legacy. In Default (native) mode Open WebUI does not search attached knowledge on its own.
 3. Check the database finished: `survivalai progress`.
-4. Run `survivalai test`.
+4. Run `survivalai test`, then `survivalai eval` to see how many test questions find a matching passage.
+
+## Answers miss things the library covers
+
+Run `survivalai eval`. If retrieval scores are low:
+
+- `survivalai logs reranker` and `survivalai logs embed`: both must be running.
+- Admin Panel, Settings, Documents: Hybrid Search on, reranking engine External with `http://reranker:8082/v1/rerank`. `sudo survivalai update` re-applies the settings.
+- Ask with the words the manual would use: "bleeding" rather than "blood everywhere".
 
 ## The chat model doesn't load or is very slow
 
@@ -31,6 +39,8 @@ Model repos and ZIM names change. The error names the source. Edit `manifest/mod
 ## The database build stalled
 
 The dashboard marks it "stalled?" after 15 minutes without progress. Check `survivalai logs open-webui` and `survivalai logs embed-gpu`, then `sudo survivalai rebuild-db` to resume.
+
+"Building search indexes" at the end can take a while on a big library (the vector index for Everything is several GB). If it was interrupted, searches still work, just slower; `sudo survivalai rebuild-db` builds the indexes again. `survivalai logs postgres` shows database errors.
 
 ## Start over
 

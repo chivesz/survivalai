@@ -304,6 +304,7 @@ phase_select_network() {
     cfg_set OWUI_ADMIN_PASSWORD ""
   fi
   [ -n "$(cfg_get OWUI_SECRET_KEY)" ] || cfg_set OWUI_SECRET_KEY "$(openssl rand -hex 32)"
+  [ -n "$(cfg_get PG_PASSWORD)" ] || cfg_set PG_PASSWORD "$(openssl rand -hex 24)"
   cfg_set HOSTNAME_BASE "$host"
   cfg_set HTTPS "$https"
   cfg_set OWUI_AUTH "$auth"
@@ -367,12 +368,13 @@ phase_start_base() {
   local files
   if [ "$DRY_RUN" = 1 ]; then files='{}'; else files="$(py model-files)"; fi
   run py render --model-files "$files"
-  run mkdir -p "$SAI_DATA_DIR/caddy/data" "$SAI_DATA_DIR/caddy/config" "$SAI_DATA_DIR/open-webui"
+  run mkdir -p "$SAI_DATA_DIR/caddy/data" "$SAI_DATA_DIR/caddy/config" "$SAI_DATA_DIR/open-webui" \
+    "$SAI_DATA_DIR/postgres"
   info "Downloading container images"
   sai_compose pull
-  info "Starting Kiwix, Caddy and Open WebUI"
+  info "Starting Kiwix, Caddy, the database, the reranker and Open WebUI"
   restart_kiwix
-  sai_compose up -d caddy open-webui
+  sai_compose up -d postgres reranker caddy open-webui
   run systemctl enable --now survivalai-stats.service survivalai-mdns.service
   info "Starting the embedding server ($( [ "$(backend)" = cpu ] && echo CPU || echo GPU ))"
   mode_build
@@ -382,7 +384,7 @@ phase_start_base() {
 # ================================================================ 8. database
 
 phase_build_db() {
-  info "Extracting article text from the ZIM archives"
+  info "Cutting the library into searchable chunks (ZIM archives and PDFs)"
   run py extract
   restart_kiwix
   info "Loading the library into the database (progress also shows on the dashboard)"
@@ -418,8 +420,12 @@ phase_assistant() {
   if [ "$DRY_RUN" != 1 ] && ! py selftest; then
     warn "the self-test did not get an answer that cites the library."
     warn "Open the chat, pick Survival Assistant and ask a question. If answers don't show sources,"
-    warn "open Workspace > Models > Survival Assistant and check that the Survival Library is attached"
-    warn "and that Function Calling is set to Default (not Native). See docs/TROUBLESHOOTING.md."
+    warn "open Workspace > Models > Survival Assistant and check that Survival Core and Survival"
+    warn "Reference are attached and that Function Calling is set to Legacy. See docs/TROUBLESHOOTING.md."
+  fi
+  if [ "$DRY_RUN" != 1 ]; then
+    info "Checking retrieval on a few test questions"
+    py eval --quick --tag install || warn "retrieval scored low on the quick test; see 'survivalai eval'"
   fi
 }
 

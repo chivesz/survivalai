@@ -27,8 +27,10 @@ Usage: survivalai <command>
   rebuild-db       retry failed files / load newly added packs, then back to chat mode
   progress         database build progress
   test             ask the Survival Assistant a test question
-  logs [service]   follow logs: llama, embed, embed-gpu, open-webui, kiwix, caddy,
-                   stats, install
+  eval [--full]    score retrieval on the built-in test questions (--full also
+                   asks the model; about a minute per question)
+  logs [service]   follow logs: llama, embed, embed-gpu, reranker, postgres,
+                   open-webui, kiwix, caddy, stats, install
   restart          restart all services
   render           regenerate the Caddyfile, models.ini and compose settings
   install [opts]   run the installer again (continues or re-applies)
@@ -71,6 +73,7 @@ case "$cmd" in
     ;;
   progress) py progress ;;
   test) py selftest ;;
+  eval) py eval "$@" ;;
   logs)
     svc="${1:-}"
     case "$svc" in
