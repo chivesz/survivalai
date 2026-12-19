@@ -120,11 +120,25 @@ With HTTPS on, each phone or PC must trust the SurvivalAI root certificate once.
 
 ## Disclaimer
 
-SurvivalAI is provided as is, with no warranty of any kind, express or implied. The creator and contributors are not responsible or liable, in any way, shape or form, for how this software, its models or its library content are used, or for any outcome of that use. This includes, without limitation, injury, illness, death, property damage, data loss, legal consequences, or any decision made based on its output.
+This section supplements, and does not replace or modify, the warranty disclaimer and limitation of liability in the [LICENSE](LICENSE). If the two conflict, the LICENSE controls. In this section, "Project Parties" means the author, copyright holders, contributors and maintainers of SurvivalAI, and anyone acting on their behalf. "SurvivalAI" means the code, installer, scripts, configuration and documentation in this repository, together with any models, software and content it downloads, installs, runs or displays.
 
-AI models can be wrong, incomplete or out of date, and can state made-up information with confidence. Nothing SurvivalAI produces is professional medical, legal, safety or other expert advice. You use it entirely at your own risk, and you are solely responsible for verifying any information before acting on it and for complying with the laws that apply to you.
+1. No warranty. TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, SURVIVALAI IS PROVIDED "AS IS" AND "AS AVAILABLE", WITHOUT WARRANTY OF ANY KIND, EXPRESS, IMPLIED OR STATUTORY, INCLUDING WITHOUT LIMITATION ANY WARRANTY OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, TITLE, NON-INFRINGEMENT, ACCURACY, COMPLETENESS, RELIABILITY, SAFETY, AVAILABILITY OR UNINTERRUPTED OPERATION. THE PROJECT PARTIES DO NOT WARRANT THAT ANY INFORMATION OR OUTPUT FROM SURVIVALAI IS CORRECT, CURRENT, COMPLETE OR SAFE TO ACT ON.
 
-By installing or using SurvivalAI you accept these terms. If you do not, do not install or use it.
+2. Limitation of liability. TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, IN NO EVENT SHALL ANY PROJECT PARTY BE LIABLE TO YOU OR TO ANY THIRD PARTY FOR ANY CLAIM, LOSS OR DAMAGES OF ANY KIND, WHETHER DIRECT, INDIRECT, INCIDENTAL, SPECIAL, CONSEQUENTIAL, EXEMPLARY OR PUNITIVE, INCLUDING WITHOUT LIMITATION PERSONAL INJURY, ILLNESS, DEATH, PROPERTY DAMAGE, LOSS OF DATA, LOSS OF PROFITS, HARDWARE DAMAGE, SECURITY INCIDENTS, FINES OR LEGAL CONSEQUENCES, ARISING OUT OF OR RELATING TO THE INSTALLATION, USE, MISUSE OR INABILITY TO USE SURVIVALAI, OR ANY ACTION TAKEN OR NOT TAKEN IN RELIANCE ON ITS OUTPUT, WHETHER IN CONTRACT, TORT (INCLUDING NEGLIGENCE), STRICT LIABILITY, PRODUCT LIABILITY OR ANY OTHER THEORY, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGES.
+
+3. Not professional advice. SurvivalAI is an informational tool only. Nothing it produces is medical, legal, safety, engineering, agricultural, nutritional or other professional advice, and it is not a substitute for a qualified professional. Do not use it to diagnose or treat any condition. In an emergency, contact emergency services if they are available to you.
+
+4. AI output. AI models can produce information that is wrong, incomplete, outdated, dangerous or entirely made up, and can present it with confidence. Citations may be inaccurate or may not support the answer given. Models offered as "uncensored" have fewer safeguards and may produce harmful or inaccurate content more readily. You are solely responsible for independently verifying any information before relying on it, particularly regarding water, food, wild plants, medicine, first aid, fire, electricity, chemicals, tools, weapons and anything else where an error could cause harm.
+
+5. Third-party models and content. Models, reference libraries and software installed by SurvivalAI are created and published by third parties. The Project Parties did not author them, do not control them, do not endorse them and make no representation about their accuracy, legality or suitability. Each remains subject to its own license and terms, which you are responsible for reviewing and following.
+
+6. Assumption of risk. You install, configure and use SurvivalAI entirely at your own risk, including the risk of injury, death, damage to property or hardware, and loss of data. You are solely responsible for how you use it and its output, for securing any system and network you run it on, and for any consequences of your use or of use by anyone you give access to.
+
+7. Lawful use. You are solely responsible for complying with all laws and regulations that apply to you. The Project Parties do not endorse, encourage or condone any unlawful, harmful or dangerous use of SurvivalAI and are not responsible for any such use by anyone.
+
+8. Contributions. Contributions to this project are provided by their contributors under the same license and on the same "as is" basis, and each contributor receives the same protections described in this section.
+
+9. Severability. If any part of this section is held unenforceable in any jurisdiction, it shall be enforced to the maximum extent permitted, and the rest of this section shall remain in full effect. Some jurisdictions do not allow the exclusion of certain warranties or the limitation of certain damages, so some of the above may not apply to you.
 
 ## License
 
