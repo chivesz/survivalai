@@ -240,3 +240,6 @@ run/
 *.pem
 *.crt
 secrets/
+
+# The Python template ignores lib/ everywhere; the installer needs its lib.
+!installer/lib/
