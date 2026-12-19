@@ -230,3 +230,13 @@ downloads/
 config.env
 .env
 *.log
+*.part
+*.ok
+models/
+run/
+
+# Keys and certificates (Caddy's private CA lives on the server, never here)
+*.key
+*.pem
+*.crt
+secrets/
